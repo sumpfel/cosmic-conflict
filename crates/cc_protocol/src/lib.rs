@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 pub const DEFAULT_PORT: u16 = 47900;
 pub const TICK_RATE: u32 = 20;
 pub const TICK_DT: f32 = 1.0 / TICK_RATE as f32;
@@ -108,6 +108,12 @@ pub enum GameCommand {
     /// Where the avatar stands now (unit direction from its planet's centre). The client moves
     /// it; the server only accepts steps it could have walked.
     AvatarMove { dir: [f32; 3] },
+    /// The avatar gets into the player's personal ship (it must stand next to it).
+    Board,
+    /// The pilot steps out onto the planet the landed ship stands on.
+    Disembark,
+    /// Where the piloted ship is now (world position); limited like `AvatarMove`.
+    ShipMove { pos: [f32; 3] },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -176,6 +182,11 @@ pub struct PlayerSnap {
     pub techs: Vec<TechKind>,
     /// The player's avatar while in first person (`None` again when it died or left).
     pub avatar: Option<EntityId>,
+    /// The player's personal ship (`None` while destroyed; a new one waits on the pad the next
+    /// time the player enters first person).
+    pub ship: Option<EntityId>,
+    /// The player is flying the personal ship.
+    pub piloting: bool,
 }
 
 /// A weapon fired (for visual effects).

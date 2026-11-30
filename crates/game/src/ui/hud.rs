@@ -15,7 +15,7 @@ use super::settings_window::SettingsWindow;
 use super::{ACCENT, BAD, DIM, GOOD, panel_frame, player_color32, res_color};
 use crate::audio::{Sfx, Sound};
 use crate::game::camera::OrbitCam;
-use crate::game::first_person::{FirstPerson, Mode as FpMode};
+use crate::game::first_person::{FirstPerson, FlightMode, Mode as FpMode};
 use crate::game::input::{Drag, Placement, SENSOR_COLORS, Selection, my_builders, sensor_ranges};
 use crate::game::world::ClientWorld;
 use crate::net::{ChatLine, ChatLog, HostedServer, MatchRes, Net, Notices};
@@ -543,7 +543,7 @@ pub fn hud_ui(
             hud.dev_selected = true;
         }
     }
-    if !fp.walking() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::R)) {
+    if !fp.in_body() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::R)) {
         hud.research_open = !hud.research_open;
     }
 
@@ -584,6 +584,9 @@ pub fn hud_ui(
                     }
                     FpMode::Entering { .. } => {
                         ui.add_enabled(false, egui::Button::new("Stepping out…"));
+                    }
+                    FpMode::Flying | FpMode::Boarding { .. } | FpMode::Disembarking { .. } => {
+                        ui.label(RichText::new("SHIP · Esc: back to command").small().color(ACCENT));
                     }
                     FpMode::Walking => {
                         ui.label(RichText::new("FIRST PERSON · Esc: back to command").small().color(ACCENT));
@@ -979,8 +982,36 @@ pub fn hud_ui(
                     let color = if f > 0.35 { GOOD } else { BAD };
                     ui.add(egui::ProgressBar::new(f).desired_width(260.0).fill(color).text(format!("Commander {:.0}/{:.0}", u.snap.hp, max)));
                 }
+                if fp.near_ship {
+                    ui.label(RichText::new("E: board your ship").strong().color(ACCENT));
+                }
                 let climb = if fp.climbing { " · climbing" } else { "" };
                 ui.label(RichText::new(format!("WASD walk · Shift sprint · Space jump · walk into walls to climb · Esc back{climb}")).small().color(DIM));
+            });
+        });
+    }
+    if let Some(s) = fp.ship_hud() {
+        egui::Area::new("ship_hud".into()).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0)).show(&ctx, |ui| {
+            panel_frame().show(ui, |ui| {
+                if let Some(u) = world.units.get(&s.ship) {
+                    let max = world.stats_of(world.me).map(|st| st.unit(u.snap.kind).hp).unwrap_or(content.unit(u.snap.kind).hp);
+                    let f = (u.snap.hp / max).clamp(0.0, 1.0);
+                    ui.add(egui::ProgressBar::new(f).desired_width(300.0).fill(if f > 0.35 { GOOD } else { BAD }).text(format!("Skiff {:.0}/{:.0}", u.snap.hp, max)));
+                }
+                let (mode, keys) = match s.mode {
+                    FlightMode::Level => ("LEVEL", "E up · Q down · WASD tilt · mouse turns"),
+                    FlightMode::Race => ("RACE", "Q/E yaw · A/D roll · W/S pitch · wheel throttle"),
+                };
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(mode).strong().color(ACCENT));
+                    ui.label(format!("{:.0} m/s", s.speed));
+                    ui.label(format!("alt {:.0} m", s.altitude));
+                    if s.mode == FlightMode::Race {
+                        ui.add(egui::ProgressBar::new(s.throttle).desired_width(90.0).text(format!("throttle {:.0} %", s.throttle * 100.0)));
+                    }
+                });
+                let out = if s.landed { "F: step out" } else { "land to step out" };
+                ui.label(RichText::new(format!("{keys} · R: switch mode · {out} · Esc: command")).small().color(DIM));
             });
         });
     }

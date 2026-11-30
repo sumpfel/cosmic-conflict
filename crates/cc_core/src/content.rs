@@ -238,6 +238,10 @@ pub struct UnitDef {
     /// `GameCommand::EnterFirstPerson`, moved by the client, takes no orders.
     #[serde(default)]
     pub avatar: bool,
+    /// The player's own ship: never trained, waits on the landing pad next to the base, flown
+    /// from first person (`GameCommand::Board`), takes no orders.
+    #[serde(default)]
+    pub personal_ship: bool,
     /// Research needed before it can be trained.
     #[serde(default)]
     pub tech: Vec<String>,
@@ -246,6 +250,13 @@ pub struct UnitDef {
     pub tags: Vec<String>,
     /// Model key for the client.
     pub model: String,
+}
+
+impl UnitDef {
+    /// Moved by its player's client (avatar or personal ship): takes no orders, not trained.
+    pub fn piloted(&self) -> bool {
+        self.avatar || self.personal_ship
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -465,6 +476,9 @@ impl ContentDb {
             if u.avatar && (u.domain != Domain::Ground || u.pop != 0 || u.colonizer || !u.builds.is_empty()) {
                 return Err(format!("unit {}: an avatar walks, needs no housing and builds nothing", u.id));
             }
+            if u.personal_ship && (u.domain != Domain::Space || u.pop != 0 || u.colonizer || u.avatar) {
+                return Err(format!("unit {}: a personal ship flies and needs no housing", u.id));
+            }
             if u.sensors.sight <= 0.0 {
                 return Err(format!("unit {}: needs a sight range", u.id));
             }
@@ -563,6 +577,11 @@ impl ContentDb {
         self.units.iter().position(|u| u.avatar).map(|k| k as UnitKind)
     }
 
+    /// The unit every player gets as a personal ship on the landing pad.
+    pub fn personal_ship_kind(&self) -> Option<UnitKind> {
+        self.units.iter().position(|u| u.personal_ship).map(|k| k as UnitKind)
+    }
+
     pub fn building_kind(&self, id: &str) -> Option<BuildingKind> {
         self.building_ids.get(id).copied()
     }
@@ -616,7 +635,8 @@ mod tests {
     fn every_unit_can_be_trained() {
         let db = ContentDb::embedded();
         assert!(db.avatar_kind().is_some(), "first-person mode needs an avatar unit");
-        for (k, u) in db.units.iter().enumerate().filter(|(_, u)| !u.avatar) {
+        assert!(db.personal_ship_kind().is_some(), "every player gets a personal ship");
+        for (k, u) in db.units.iter().enumerate().filter(|(_, u)| !u.piloted()) {
             assert!(db.building_trains.iter().any(|t| t.contains(&(k as UnitKind))), "{} is never trained", u.id);
         }
     }

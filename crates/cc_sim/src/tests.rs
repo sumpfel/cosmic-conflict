@@ -174,7 +174,8 @@ fn snapshot_contains_everything() {
     run(&mut sim, 1.0);
     let s = sim.snapshot();
     assert_eq!(s.players.len(), 2);
-    assert_eq!(s.units.len(), 8);
+    // 4 drones + the personal ship each.
+    assert_eq!(s.units.len(), 10);
     assert_eq!(s.buildings.len(), 2);
 }
 
@@ -452,4 +453,58 @@ fn enemies_shoot_at_an_avatar() {
     let hp = sim.units[&id].hp;
     run(&mut sim, 3.0);
     assert!(sim.units.get(&id).is_none_or(|u| u.hp < hp), "the avatar is a target");
+}
+#[test]
+fn personal_ship_boards_flies_lands_and_is_lost() {
+    let mut sim = new_sim(2);
+    let (planet, _) = home(&sim, 0);
+    let pad = sim.system.landing_pad(0).unwrap();
+    let p = sim.system.planets[planet as usize].clone();
+    // Every player starts with a ship parked over the pad; the pad cannot be built on.
+    let ship = sim.player(0).unwrap().ship.expect("ship on the pad");
+    let Loc::Space { pos } = sim.units[&ship].loc else { panic!("ships fly") };
+    assert!(pos.distance(p.center + pad.dir * pad.top) < 3.0);
+    let turret = sim.content.building_kind("turret").unwrap();
+    assert!(sim.placement(turret, planet, pad.dir).is_err());
+    assert_eq!(sim.snapshot().players[0].ship, Some(ship));
+    // It takes no orders. Boarding needs the avatar next to it.
+    sim.command(0, GameCommand::Move { units: vec![ship], to: Target::Space { pos: [0.0, 500.0, 0.0] } });
+    assert_eq!(sim.units[&ship].order, Order::Idle);
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let avatar = sim.player(0).unwrap().avatar.unwrap();
+    sim.units.get_mut(&avatar).unwrap().loc = Loc::Ground { planet, dir: geo::offset(pad.dir, 0.0, 30.0 / p.radius) };
+    sim.command(0, GameCommand::Board);
+    assert!(!sim.player(0).unwrap().piloting, "too far away");
+    sim.units.get_mut(&avatar).unwrap().loc = Loc::Ground { planet, dir: pad.dir };
+    sim.command(0, GameCommand::Board);
+    assert!(sim.player(0).unwrap().piloting && !sim.units.contains_key(&avatar));
+    // Flying: short hops are taken, a teleport only as far as the ship could fly.
+    let up = pos + pad.dir * 10.0;
+    sim.command(0, GameCommand::ShipMove { pos: up.to_array() });
+    let Loc::Space { pos: now } = sim.units[&ship].loc else { panic!() };
+    assert!(now.distance(up) < 1e-3);
+    sim.command(0, GameCommand::ShipMove { pos: [5000.0, 0.0, 0.0] });
+    let Loc::Space { pos: far } = sim.units[&ship].loc else { panic!() };
+    let max = sim.content.unit(sim.units[&ship].kind).speed * AVATAR_STEP_SECS + 3.0;
+    assert!(far.distance(now) <= max + 0.01, "teleported");
+    // High up the pilot cannot step out; landed somewhere else on the planet they can.
+    sim.units.get_mut(&ship).unwrap().loc = Loc::Space { pos: pos + pad.dir * 60.0 };
+    sim.command(0, GameCommand::Disembark);
+    assert!(sim.player(0).unwrap().piloting, "not landed");
+    let elsewhere = geo::offset(pad.dir, 1.0, 50.0 / p.radius);
+    sim.units.get_mut(&ship).unwrap().loc = Loc::Space { pos: p.surface(elsewhere) + elsewhere * 1.5 };
+    sim.command(0, GameCommand::Disembark);
+    let avatar = sim.player(0).unwrap().avatar.expect("stepped out");
+    let Loc::Ground { dir, .. } = sim.units[&avatar].loc else { panic!() };
+    assert!(p.arc(dir, elsewhere) < 0.5 && !sim.player(0).unwrap().piloting);
+    // Shot down while flying: back to command; entering first person again brings a new ship.
+    sim.command(0, GameCommand::Board);
+    assert!(sim.player(0).unwrap().piloting);
+    sim.units.get_mut(&ship).unwrap().hp = 0.0;
+    sim.step();
+    assert!(!sim.player(0).unwrap().piloting && sim.player(0).unwrap().ship.is_none());
+    assert!(sim.take_notices().iter().any(|(pl, t)| *pl == 0 && t.contains("shot down")));
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let new_ship = sim.player(0).unwrap().ship.expect("replaced");
+    assert_ne!(new_ship, ship);
 }

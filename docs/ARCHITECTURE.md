@@ -25,6 +25,8 @@ into one Cargo workspace.
 - `PROTOCOL_VERSION` 3: first person — `EnterFirstPerson { planet }`, `LeaveFirstPerson`,
   `AvatarMove { dir }` (client-moved avatar, the server limits each step to
   `cc_sim::AVATAR_STEP_SECS` of sprinting), `PlayerSnap::avatar`.
+- `PROTOCOL_VERSION` 4: personal ship — `Board`, `Disembark`, `ShipMove { pos }`,
+  `PlayerSnap::{ship, piloting}`; landing pads from `StarSystem::landing_pad`.
 - The star system is generated from the seed on server and clients; `MapReady { map_hash }`
   checks they agree. `PROTOCOL_VERSION` and the content hash are checked on `Hello`.
 - Lifecycle: `Lobby → Loading → Running → GameOver → Lobby`.

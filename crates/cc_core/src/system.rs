@@ -147,9 +147,41 @@ pub struct StarSystem {
     pub hash: u64,
 }
 
+/// Radius of the landing pad of a player's personal ship (m).
+pub const PAD_RADIUS: f32 = 4.0;
+/// How far the landing pad is from the start base (m).
+const PAD_DISTANCE: f32 = 20.0;
+
+/// The landing pad next to a home planet's start base, where the personal ship waits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LandingPad {
+    pub planet: u16,
+    /// Unit direction of its middle.
+    pub dir: Vec3,
+    /// Distance of its flat top from the planet's centre (above every bump under it).
+    pub top: f32,
+    /// Distance of its foot from the planet's centre (below every dip under it).
+    pub bottom: f32,
+}
+
 impl StarSystem {
     pub fn home_of(&self, slot: u8) -> Option<&Planet> {
         self.planets.iter().find(|p| p.home == Some(slot))
+    }
+
+    /// The landing pad on the home planet of `slot`: 20 m from the base, on the first side
+    /// without a resource deposit underneath. The same on the server and every client.
+    pub fn landing_pad(&self, slot: u8) -> Option<LandingPad> {
+        let p = self.home_of(slot)?;
+        let around = |dir: Vec3| (0..8).map(move |i| geo::offset(dir, i as f32 * TAU / 8.0, PAD_RADIUS / p.radius));
+        let dir = (0..12)
+            .map(|k| geo::offset(p.start_dir, 2.6 + k as f32 * TAU / 12.0, PAD_DISTANCE / p.radius))
+            .find(|d| !self.deposits.iter().any(|dep| dep.planet == p.id && p.arc(dep.dir, *d) < PAD_RADIUS + 4.0))
+            .unwrap_or_else(|| geo::offset(p.start_dir, 2.6, PAD_DISTANCE / p.radius));
+        let heights: Vec<f32> = around(dir).chain([dir]).map(|d| p.height(d)).collect();
+        let hi = heights.iter().copied().fold(f32::MIN, f32::max);
+        let lo = heights.iter().copied().fold(f32::MAX, f32::min);
+        Some(LandingPad { planet: p.id, dir, top: p.radius + hi + 0.4, bottom: p.radius + lo - 1.0 })
     }
 
     pub fn planet(&self, id: u16) -> Option<&Planet> {

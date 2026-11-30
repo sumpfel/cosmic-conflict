@@ -143,6 +143,10 @@ pub fn check_site(
             return Err("Blocked by another building.".into());
         }
     }
+    let pad_r = cc_core::system::PAD_RADIUS;
+    if world.players.iter().filter_map(|pl| world.system.landing_pad(pl.slot)).any(|pad| pad.planet == planet && p.arc(pad.dir, dir) < pad_r + def.radius + 1.0) {
+        return Err("Keep the landing pad free.".into());
+    }
     Ok(dir)
 }
 

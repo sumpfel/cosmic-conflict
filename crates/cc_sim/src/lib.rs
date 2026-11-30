@@ -22,7 +22,7 @@ use std::sync::Arc;
 use cc_core::content::{Aura, BuildingKind, DamageKind, Domain, Sensors, UnitKind, Weapon};
 use cc_core::research::{self, Stats, TechKind};
 use cc_core::settings::MatchSettings;
-use cc_core::system::{ORBIT_ALTITUDE, SUN_RADIUS, StarSystem};
+use cc_core::system::{ORBIT_ALTITUDE, PAD_RADIUS, SUN_RADIUS, StarSystem};
 use cc_core::{ContentDb, PlayerId, Vec3, geo};
 use cc_protocol::*;
 
@@ -31,6 +31,13 @@ pub const POP_LIMIT: u32 = 200;
 /// An `AvatarMove` may cover at most this many seconds of sprinting (+ 2 m), so a client
 /// cannot teleport its avatar, while a short network hitch does not rubber-band it.
 pub const AVATAR_STEP_SECS: f32 = 0.6;
+/// How close the avatar must stand to its ship to board it (m).
+pub const BOARD_RANGE: f32 = 8.0;
+/// Highest the ship may be above the terrain for its pilot to step out (m). Generous: the
+/// server does not know roofs, and the client only lets the pilot out once landed.
+pub const DISEMBARK_HEIGHT: f32 = 22.0;
+/// A parked ship floats this high above the landing pad (m).
+pub const PARK_HEIGHT: f32 = 1.6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Loc {
@@ -108,6 +115,10 @@ pub struct PlayerState {
     pub techs: Vec<bool>,
     /// The avatar while the player is in first person.
     pub avatar: Option<EntityId>,
+    /// The personal ship (`None` while destroyed).
+    pub ship: Option<EntityId>,
+    /// Flying the personal ship (the avatar is inside it).
+    pub piloting: bool,
 }
 
 impl PlayerState {
@@ -242,6 +253,8 @@ impl Sim {
                 surrendered: false,
                 techs: vec![false; sim.content.techs.len()],
                 avatar: None,
+                ship: None,
+                piloting: false,
             });
             sim.stats.insert(p.id, base.clone());
             let Some(home) = sim.system.home_of(p.slot) else { continue };
@@ -256,6 +269,7 @@ impl Sim {
                 let dir = geo::offset(start, 0.4 + i as f32 * 1.5, ring);
                 sim.spawn_unit(p.id, drone, Loc::Ground { planet, dir });
             }
+            sim.spawn_personal_ship(p.id);
         }
         sim.update_population();
         sim
@@ -412,6 +426,9 @@ impl Sim {
                 return Err("Blocked by another building.".into());
             }
         }
+        if self.players.iter().filter_map(|pl| self.system.landing_pad(pl.slot)).any(|pad| pad.planet == planet && p.arc(pad.dir, dir) < PAD_RADIUS + def.radius + 1.0) {
+            return Err("Keep the landing pad free.".into());
+        }
         Ok((dir, deposit))
     }
 
@@ -451,7 +468,7 @@ impl Sim {
         let mut v: Vec<EntityId> = ids
             .iter()
             .copied()
-            .filter(|id| self.units.get(id).is_some_and(|u| u.owner == player && !self.content.unit(u.kind).avatar))
+            .filter(|id| self.units.get(id).is_some_and(|u| u.owner == player && !self.content.unit(u.kind).piloted()))
             .collect();
         v.sort_unstable();
         v.dedup();
@@ -466,11 +483,17 @@ impl Sim {
         match cmd {
             GameCommand::EnterFirstPerson { planet } => self.enter_first_person(player, planet),
             GameCommand::LeaveFirstPerson => {
-                if let Some(id) = self.player_mut(player).and_then(|p| p.avatar.take()) {
+                // A flown ship stays where it is.
+                let p = self.player_mut(player).expect("checked above");
+                p.piloting = false;
+                if let Some(id) = p.avatar.take() {
                     self.units.remove(&id);
                 }
             }
             GameCommand::AvatarMove { dir } => self.move_avatar(player, dir),
+            GameCommand::Board => self.board(player),
+            GameCommand::Disembark => self.disembark(player),
+            GameCommand::ShipMove { pos } => self.move_ship(player, pos),
             GameCommand::Move { units, to } => {
                 let ids = self.owned_units(player, &units);
                 let mut stranded = false;
@@ -719,9 +742,14 @@ impl Sim {
     fn enter_first_person(&mut self, player: PlayerId, planet: u16) {
         let Some(kind) = self.content.avatar_kind() else { return };
         let Some(p) = self.player(player) else { return };
-        if p.avatar.is_some_and(|id| self.units.contains_key(&id)) {
+        if p.piloting || p.avatar.is_some_and(|id| self.units.contains_key(&id)) {
             return;
         }
+        // A destroyed personal ship is replaced on the landing pad.
+        if p.ship.is_none() {
+            self.spawn_personal_ship(player);
+        }
+        let Some(p) = self.player(player) else { return };
         let home = self.system.home_of(p.slot).map(|h| h.id);
         let cores: Vec<&Building> = self.buildings.values().filter(|b| b.owner == player && b.finished() && self.content.building(b.kind).core).collect();
         let base = cores.iter().find(|b| b.planet == planet).or_else(|| cores.iter().find(|b| Some(b.planet) == home)).or(cores.first());
@@ -736,6 +764,70 @@ impl Sim {
         let id = self.spawn_unit(player, kind, Loc::Ground { planet: bplanet, dir });
         if let Some(p) = self.player_mut(player) {
             p.avatar = Some(id);
+        }
+    }
+
+    /// Puts a personal ship on the player's landing pad.
+    fn spawn_personal_ship(&mut self, player: PlayerId) {
+        let Some(kind) = self.content.personal_ship_kind() else { return };
+        let Some(slot) = self.player(player).map(|p| p.slot) else { return };
+        let Some(pad) = self.system.landing_pad(slot) else { return };
+        let pos = self.system.planets[pad.planet as usize].center + pad.dir * (pad.top + PARK_HEIGHT);
+        let id = self.spawn_unit(player, kind, Loc::Space { pos });
+        if let Some(p) = self.player_mut(player) {
+            p.ship = Some(id);
+        }
+    }
+
+    /// The avatar climbs into the personal ship standing next to it.
+    fn board(&mut self, player: PlayerId) {
+        let Some(p) = self.player(player) else { return };
+        let (Some(avatar), Some(ship)) = (p.avatar, p.ship) else { return };
+        let (Some(a), Some(s)) = (self.units.get(&avatar), self.units.get(&ship)) else { return };
+        if self.world_pos(a.loc).distance(self.world_pos(s.loc)) > BOARD_RANGE {
+            self.notice(player, "Walk up to your ship to board it.");
+            return;
+        }
+        self.units.remove(&avatar);
+        let p = self.player_mut(player).expect("exists");
+        p.avatar = None;
+        p.piloting = true;
+    }
+
+    /// The pilot steps out onto the ground under the landed ship.
+    fn disembark(&mut self, player: PlayerId) {
+        let Some(kind) = self.content.avatar_kind() else { return };
+        let Some(p) = self.player(player) else { return };
+        let Some(ship) = p.ship.filter(|_| p.piloting) else { return };
+        let Some(Loc::Space { pos }) = self.units.get(&ship).map(|u| u.loc) else { return };
+        let Some(planet) = self.system.planets.iter().min_by(|a, b| pos.distance(a.center).total_cmp(&pos.distance(b.center))) else { return };
+        let dir = (pos - planet.center).normalize_or(Vec3::Y);
+        let height = pos.distance(planet.center) - planet.radius - planet.height(dir).max(0.0);
+        if height > DISEMBARK_HEIGHT {
+            self.notice(player, "Land first.");
+            return;
+        }
+        let planet = planet.id;
+        let id = self.spawn_unit(player, kind, Loc::Ground { planet, dir });
+        let p = self.player_mut(player).expect("exists");
+        p.avatar = Some(id);
+        p.piloting = false;
+    }
+
+    /// Accepts the client's ship position, limited to what it could have flown.
+    fn move_ship(&mut self, player: PlayerId, pos: [f32; 3]) {
+        let Some(p) = self.player(player) else { return };
+        let Some(id) = p.ship.filter(|_| p.piloting) else { return };
+        let goal = Vec3::from_array(pos);
+        if !goal.is_finite() {
+            return;
+        }
+        let Some(u) = self.units.get(&id) else { return };
+        let Loc::Space { pos: here } = u.loc else { return };
+        let max = self.stats_of(player).unit(u.kind).speed * AVATAR_STEP_SECS + 3.0;
+        let next = here + (goal - here).clamp_length_max(max);
+        if let Some(u) = self.units.get_mut(&id) {
+            u.loc = Loc::Space { pos: next };
         }
     }
 
@@ -1264,7 +1356,7 @@ impl Sim {
         let list: Vec<(EntityId, Loc, f32)> = self
             .units
             .values()
-            .filter(|u| !self.content.unit(u.kind).avatar)
+            .filter(|u| !self.content.unit(u.kind).piloted())
             .map(|u| (u.id, u.loc, self.content.unit(u.kind).radius))
             .collect();
         let mut push: HashMap<EntityId, Vec3> = HashMap::new();
@@ -1324,6 +1416,20 @@ impl Sim {
             }
             self.notice(id, "You were killed — back in command.");
         }
+        // A destroyed personal ship takes its pilot with it; a new one waits on the pad later.
+        let wrecked: Vec<(PlayerId, bool)> = self
+            .players
+            .iter()
+            .filter(|p| p.ship.is_some_and(|id| !self.units.contains_key(&id)))
+            .map(|p| (p.id, p.piloting))
+            .collect();
+        for (id, piloting) in wrecked {
+            if let Some(p) = self.player_mut(id) {
+                p.ship = None;
+                p.piloting = false;
+            }
+            self.notice(id, if piloting { "Your ship was shot down — back in command." } else { "Your ship was destroyed." });
+        }
         let dead: Vec<(PlayerId, BuildingKind, Vec<UnitKind>)> =
             self.buildings.values().filter(|b| b.hp <= 0.0).map(|b| (b.owner, b.kind, b.queue.clone())).collect();
         self.buildings.retain(|_, b| b.hp > 0.0);
@@ -1347,6 +1453,8 @@ impl Sim {
             if self.players[i].surrendered || (!has_core && !has_colonizer) {
                 self.players[i].defeated = true;
                 self.players[i].avatar = None;
+                self.players[i].ship = None;
+                self.players[i].piloting = false;
                 self.units.retain(|_, u| u.owner != id);
                 self.buildings.retain(|_, b| b.owner != id);
             }
@@ -1389,7 +1497,7 @@ impl Sim {
             b.hp = st.hp;
             b.shield = st.shield;
         }
-        let units: Vec<UnitKind> = (0..self.content.units.len() as UnitKind).filter(|k| !self.content.unit(*k).avatar).collect();
+        let units: Vec<UnitKind> = (0..self.content.units.len() as UnitKind).filter(|k| !self.content.unit(*k).piloted()).collect();
         for (n, kind) in units.into_iter().enumerate() {
             let az = n as f32 * 0.45 + 2.0;
             let loc = match self.content.unit(kind).domain {
@@ -1458,6 +1566,8 @@ impl Sim {
                 defeated: p.defeated,
                 techs: p.done_techs(),
                 avatar: p.avatar,
+                ship: p.ship,
+                piloting: p.piloting,
             })
             .collect();
         let deposits = std::mem::take(&mut self.changed_deposits).into_iter().map(|d| (d, self.deposits[d as usize])).collect();

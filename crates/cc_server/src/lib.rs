@@ -514,7 +514,8 @@ mod tests {
         c.send(&ClientMsg::MapReady { map_hash: sys.hash });
         recv(&c, |m| matches!(m, ServerMsg::GameRunning));
         let ServerMsg::Snapshot(s) = recv(&c, |m| matches!(m, ServerMsg::Snapshot(_))) else { unreachable!() };
-        assert_eq!(s.units.len(), 4);
+        // 4 drones + the personal ship.
+        assert_eq!(s.units.len(), 5);
         let cc = s.buildings[0].id;
         let drone = content.unit_kind("drone").unwrap();
         c.send(&ClientMsg::Command(GameCommand::Train { building: cc, kind: drone }));

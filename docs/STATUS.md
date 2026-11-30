@@ -161,6 +161,25 @@ _Last updated: 2026-11-30 (first-person mode)._
 - Ideas: a sidearm for the Commander (shoot from first person), proximity chat (`Nearby`
   channel), fall damage, a third-person toggle, head bob / footstep sounds.
 
+### Personal ship (2026-11-30, teammate)
+
+- Every player starts with a **Skiff** (`personal_ship: true`, fighter model, not trainable)
+  parked over a **landing pad** 20 m from the base (`StarSystem::landing_pad`: deterministic,
+  on the first side without a deposit; buildings may not be placed on it, server + client).
+  The client draws the pad (deck + ring in the player's colour) and walks / lands on it.
+- In first person **E** next to the ship boards it (`Board`), **F** steps out once landed
+  (`Disembark`, on any planet). **R** switches the flight mode:
+  **Level** — hovers by itself, E up / Q down, WASD tilt and it drifts (thrust along the
+  ship's up axis), mouse turns; **Race** — Q/E yaw, A/D roll, W/S pitch, wheel = throttle.
+  Ticket said E for in/out *and* up — F was chosen for out (change in `first_person.rs`).
+- Physics: every planet pulls with `g_surface · (R / d)²`; Race has more drag across the nose
+  than along it; touching terrain / roofs / pads lands. Chase camera.
+- Network: `ShipMove { pos }` 10×/s, limited like `AvatarMove`; shot down while flying →
+  command mode; a destroyed ship is replaced on the pad when entering first person again.
+  `PlayerSnap::{ship, piloting}`. `PROTOCOL_VERSION` 4.
+- Test: `personal_ship_boards_flies_lands_and_is_lost`; client: gravity inverse-square test.
+- Ideas: crash damage ∝ impact speed, ship weapons, engine sound, a cockpit view.
+
 ## Roadmap
 
 1. **Computer opponents** (like `mmm_bot`): needed to play alone.

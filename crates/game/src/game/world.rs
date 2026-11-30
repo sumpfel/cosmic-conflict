@@ -279,10 +279,20 @@ pub fn interpolate(
             }
         } else {
             v.pos = p;
-            v.up = Vec3::Y;
             if moving.length_squared() > 1e-6 {
                 v.forward = v.forward.lerp(moving.normalize(), 0.25).normalize_or(moving.normalize());
             }
+            // Close over a planet (a parked or landing ship) "up" is away from it.
+            let near = system.planets.iter().find(|pl| p.distance(pl.center) < pl.radius + pl.relief + 40.0);
+            v.up = match near {
+                Some(pl) => {
+                    let up = (p - pl.center).normalize_or(Vec3::Y);
+                    let f = v.forward - up * v.forward.dot(up);
+                    v.forward = f.try_normalize().unwrap_or_else(|| up.any_orthonormal_vector());
+                    up
+                }
+                None => Vec3::Y,
+            };
         }
         if let Ok(mut tr) = q.get_mut(v.entity) {
             let bob = if def.domain == Domain::Space { (time.elapsed_secs() * 1.3 + v.snap.id as f32).sin() * 0.15 } else { 0.0 };

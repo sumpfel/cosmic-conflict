@@ -28,6 +28,7 @@ impl Plugin for GamePlugin {
             .init_resource::<effects::Effects>()
             .init_resource::<first_person::FirstPerson>()
             .add_systems(OnExit(AppState::InGame), first_person::reset)
+            .add_systems(Update, first_person::spawn_landing_pads.run_if(in_state(AppState::InGame)))
             .add_systems(Startup, (scene::setup_scene, models::init_models, model_assets::start_model_load, effects::init_effects))
             .add_systems(Update, model_assets::finish_model_load)
             .add_systems(OnEnter(AppState::Menu), loading::teardown)
