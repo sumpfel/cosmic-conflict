@@ -15,3 +15,4 @@ env_logger.workspace = true
 cc_core.workspace = true
 cc_protocol.workspace = true
 cc_sim.workspace = true
+cc_bot.workspace = true

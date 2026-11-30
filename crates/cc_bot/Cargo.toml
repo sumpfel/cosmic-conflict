@@ -1,0 +1,11 @@
+[package]
+name = "cc_bot"
+description = "Cosmic Conflict computer opponents (play through the same commands as humans)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cc_core.workspace = true
+cc_protocol.workspace = true
+cc_sim.workspace = true

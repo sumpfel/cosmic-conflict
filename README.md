@@ -12,11 +12,18 @@ weapons, sensors and the economy. Combat uses damage kinds (kinetic, laser, expl
 ion) against armour classes, regenerating shields, splash, shield and repair fields, and cloaked
 units that only detectors reveal.
 
+Play alone in a **skirmish** against up to seven computer opponents (Easy, Normal, Hard, Brutal,
+Insane; styles Balanced, Rusher, Turtle, Armada, Expander or Random) or host a game for friends —
+games on the local network show up by themselves in the join screen. Every match setting has a
+🎲 button.
+
 ## Quick start
 
 ```sh
-cargo run                        # game client (Host Game / Join Game in the menu)
-cargo run -p cc_server           # dedicated server (default port 47900)
+cargo run                        # game client (Skirmish / Host / Join in the menu)
+cargo run -p cc_server           # dedicated server (default port 47900, LAN discovery on UDP 47901)
+cargo run -p cc_server -- --bots 3 --difficulty brutal   # ... with computer opponents
+cargo run --release -p cc_bot --example arena -- brutal:rusher hard:turtle   # bots against bots, no graphics
 cargo test --workspace           # rules, star-system generation, simulation, full TCP match
 cargo run --release -p cosmic-conflict --no-default-features   # optimised build without dynamic linking
 ```
@@ -48,6 +55,7 @@ The toolchain (Rust 1.99.1) is pinned in `rust-toolchain.toml`.
 | `crates/cc_core` | rules vocabulary, content database (`data/*.ron`), deterministic star-system generation |
 | `crates/cc_protocol` | client/server messages and the TCP transport |
 | `crates/cc_sim` | the authoritative simulation (runs on the server) |
+| `crates/cc_bot` | computer opponents (play through the same commands as humans) |
 | `crates/cc_server` | lobby + match server: library (embedded "Host Game") and binary `cc-server` |
 | `crates/game` | the Bevy client `cosmic-conflict`: rendering, UI, input |
 

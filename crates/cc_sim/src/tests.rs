@@ -8,7 +8,7 @@ fn new_sim(players: u8) -> Sim {
     let settings = MatchSettings { seed: 11, start: StartResources::High, ..Default::default() };
     let content = Arc::new(ContentDb::embedded());
     let sys = Arc::new(system::generate(&settings, players as usize));
-    let inits: Vec<PlayerInit> = (0..players).map(|i| PlayerInit { id: i, slot: i }).collect();
+    let inits: Vec<PlayerInit> = (0..players).map(|i| PlayerInit::new(i, i)).collect();
     Sim::new(content, sys, &settings, &inits)
 }
 

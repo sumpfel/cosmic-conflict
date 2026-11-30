@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use cc_core::settings::{Abundance, BotConfig, MatchSettings, StartResources, SystemSize};
 use serde::{Deserialize, Serialize};
 
 #[derive(Resource, Clone, Debug, Serialize, Deserialize)]
@@ -17,8 +18,80 @@ pub struct Settings {
     pub volume: f32,
     /// Camera rotation speed factor.
     pub camera_speed: f32,
+    /// Interface size on top of the automatic scale (1 = automatic).
+    pub ui_scale: f32,
     /// Rendering quality (planet shaders, shadows, atmosphere, clouds, anti-aliasing).
     pub graphics: Graphics,
+    /// The last match setup (skirmish and hosting).
+    pub host: HostSetup,
+    /// Addresses joined before, newest first.
+    pub recent: Vec<String>,
+}
+
+/// What the host picked last time: star system, seats, computer opponents, network.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostSetup {
+    /// Empty: "<name>'s game".
+    pub server_name: String,
+    pub size: SystemSize,
+    pub abundance: Abundance,
+    pub start: StartResources,
+    /// Seats (humans + bots) when hosting.
+    pub seats: u8,
+    pub seed: u64,
+    /// Keep the seed (otherwise a new one for every setup).
+    pub fixed_seed: bool,
+    pub bots: Vec<BotConfig>,
+    /// Answer LAN searches.
+    pub lan: bool,
+}
+
+impl Default for HostSetup {
+    fn default() -> Self {
+        HostSetup {
+            server_name: String::new(),
+            size: SystemSize::Medium,
+            abundance: Abundance::Normal,
+            start: StartResources::Normal,
+            seats: 4,
+            seed: 1,
+            fixed_seed: false,
+            bots: vec![BotConfig::default()],
+            lan: true,
+        }
+    }
+}
+
+impl HostSetup {
+    pub fn match_settings(&self, seats: u8) -> MatchSettings {
+        MatchSettings {
+            seed: self.seed,
+            max_players: seats.clamp(1, MatchSettings::MAX_PLAYERS),
+            size: self.size,
+            abundance: self.abundance,
+            start: self.start,
+        }
+    }
+}
+
+/// Interface sizes the player can pick (factor on the automatic scale).
+pub const UI_SCALES: [f32; 9] = [0.75, 0.85, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0];
+
+impl Settings {
+    /// egui zoom for a window of this logical size: the interface is laid out for at least
+    /// 1100 × 900 points and grows with bigger windows, times the player's own factor.
+    pub fn ui_zoom(&self, window_width: f32, window_height: f32) -> f32 {
+        let auto = (window_height / 900.0).min(window_width / 1100.0).clamp(1.0, 2.4);
+        (auto * self.ui_scale.clamp(0.5, 2.5)).clamp(0.6, 4.0)
+    }
+
+    /// Remembers a joined address (newest first, at most 8).
+    pub fn remember(&mut self, address: &str) {
+        self.recent.retain(|a| a != address);
+        self.recent.insert(0, address.to_string());
+        self.recent.truncate(8);
+    }
 }
 
 impl Default for Settings {
@@ -30,7 +103,10 @@ impl Default for Settings {
             color: 0,
             volume: 0.6,
             camera_speed: 1.0,
+            ui_scale: 1.0,
             graphics: Graphics::default(),
+            host: HostSetup::default(),
+            recent: Vec::new(),
         }
     }
 }
@@ -196,6 +272,34 @@ mod tests {
         let s: Settings = ron::from_str(old).expect("old file parses");
         assert_eq!(s.name, "Ann");
         assert_eq!(s.graphics, Graphics::default());
+        assert_eq!(s.host, HostSetup::default());
+        assert!(s.recent.is_empty());
+    }
+
+    #[test]
+    fn ui_grows_with_the_window() {
+        let mut s = Settings::default();
+        assert_eq!(s.ui_zoom(1600.0, 900.0), 1.0);
+        assert_eq!(s.ui_zoom(1000.0, 600.0), 1.0, "never smaller than designed");
+        assert!((s.ui_zoom(2560.0, 1440.0) - 1.6).abs() < 1e-4);
+        // A narrow, tall window: the width decides, so nothing is cut off.
+        assert!((s.ui_zoom(1265.0, 1369.0) - 1.15).abs() < 1e-3);
+        s.ui_scale = 1.25;
+        assert!((s.ui_zoom(1600.0, 900.0) - 1.25).abs() < 1e-4);
+    }
+
+    #[test]
+    fn host_setup_round_trips_and_recent_addresses_stay_unique() {
+        use cc_core::settings::{BotDifficulty, BotStyle};
+        let mut s = Settings::default();
+        s.host.size = SystemSize::Huge;
+        s.host.bots = vec![BotConfig { difficulty: BotDifficulty::Brutal, style: BotStyle::Random }; 3];
+        let back: Settings = ron::from_str(&ron::ser::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.host, s.host);
+        for a in ["a:1", "b:2", "a:1"] {
+            s.remember(a);
+        }
+        assert_eq!(s.recent, vec!["a:1".to_string(), "b:2".to_string()]);
     }
 
     #[test]

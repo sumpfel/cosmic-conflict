@@ -71,21 +71,146 @@ impl Net {
 
 /// The embedded server when this client hosts.
 #[derive(Resource, Default)]
-pub struct HostedServer(pub Option<cc_server::ServerHandle>);
+pub struct HostedServer {
+    pub handle: Option<cc_server::ServerHandle>,
+    /// A skirmish: local only, started right away, no lobby for others.
+    pub skirmish: bool,
+    /// Send `Start` as soon as the lobby arrives (skirmish).
+    pub auto_start: bool,
+    /// Computer opponents to add once we are in the lobby (after our colour, so the host keeps
+    /// its colour and seat 0).
+    pub pending_bots: Option<Vec<cc_core::settings::BotConfig>>,
+}
 
 impl HostedServer {
-    pub fn start(&mut self, port: u16, content: Arc<ContentDb>) -> Result<(), String> {
+    /// Starts the embedded server; returns the address to connect to.
+    pub fn start(&mut self, config: cc_server::ServerConfig, content: Arc<ContentDb>) -> Result<std::net::SocketAddr, String> {
         self.stop();
-        let cfg = cc_server::ServerConfig { bind: format!("0.0.0.0:{port}"), name: "Hosted game".into() };
-        let h = cc_server::start(cfg, content).map_err(|e| format!("Could not host on port {port}: {e}"))?;
-        self.0 = Some(h);
-        Ok(())
+        let bind = config.bind.clone();
+        let h = cc_server::start(config, content).map_err(|e| format!("Could not host on {bind}: {e}"))?;
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], h.addr.port()));
+        self.handle = Some(h);
+        Ok(addr)
     }
 
     pub fn stop(&mut self) {
-        if let Some(mut h) = self.0.take() {
+        if let Some(mut h) = self.handle.take() {
             h.stop();
         }
+        self.skirmish = false;
+        self.auto_start = false;
+        self.pending_bots = None;
+    }
+
+    pub fn port(&self) -> Option<u16> {
+        self.handle.as_ref().map(|h| h.addr.port())
+    }
+}
+
+/// This machine's address in the local network (what others type to join), if it has one.
+/// Connecting a UDP socket sends nothing; it only asks the OS which interface it would use.
+pub fn lan_address() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    let ip = s.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
+
+/// A game found on the local network.
+#[derive(Clone, Debug)]
+pub struct LanGame {
+    pub addr: std::net::SocketAddr,
+    pub info: ServerInfo,
+    pub ping_ms: f32,
+    pub seen: f64,
+}
+
+/// Searches the local network for games while the join screen is open (UDP broadcast to
+/// `DISCOVERY_PORT`, servers answer with a `ServerInfo`).
+#[derive(Resource, Default)]
+pub struct LanBrowser {
+    socket: Option<std::net::UdpSocket>,
+    pub games: Vec<LanGame>,
+    next_query: f64,
+    sent_at: f64,
+    pub active: bool,
+    pub error: Option<String>,
+}
+
+impl LanBrowser {
+    fn open(&mut self) {
+        if self.socket.is_some() {
+            return;
+        }
+        match std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| {
+            s.set_broadcast(true)?;
+            s.set_nonblocking(true)?;
+            Ok(s)
+        }) {
+            Ok(s) => {
+                self.socket = Some(s);
+                self.error = None;
+            }
+            Err(e) => self.error = Some(format!("LAN search unavailable: {e}")),
+        }
+    }
+
+    /// Searches again right away.
+    pub fn refresh(&mut self) {
+        self.next_query = 0.0;
+    }
+}
+
+pub fn lan_search(mut lan: ResMut<LanBrowser>, screen: Res<MenuScreen>, time: Res<Time>) {
+    lan.active = *screen == MenuScreen::Join;
+    if !lan.active {
+        lan.socket = None;
+        lan.games.clear();
+        return;
+    }
+    lan.open();
+    let now = time.elapsed_secs_f64();
+    let Some(sock) = lan.socket.as_ref() else { return };
+    let mut found = Vec::new();
+    let mut buf = [0u8; 1024];
+    while let Ok((n, from)) = sock.recv_from(&mut buf) {
+        if let Some(info) = ServerInfo::decode_reply(&buf[..n]) {
+            found.push((from, info));
+        }
+    }
+    let sent = lan.sent_at;
+    for (from, info) in found {
+        let addr = std::net::SocketAddr::new(from.ip(), info.port);
+        let ping = ((now - sent) * 1000.0).max(0.0) as f32;
+        match lan.games.iter_mut().find(|g| g.addr == addr) {
+            Some(g) => {
+                g.info = info;
+                g.seen = now;
+                g.ping_ms = ping;
+            }
+            None => lan.games.push(LanGame { addr, info, ping_ms: ping, seen: now }),
+        }
+    }
+    // The same server answers on loopback and on the LAN address: keep one entry.
+    let mut seen_ports: Vec<(u16, String)> = Vec::new();
+    lan.games.sort_by_key(|g| g.addr.ip().is_loopback());
+    lan.games.retain(|g| {
+        let key = (g.info.port, g.info.name.clone());
+        if g.addr.ip().is_loopback() && seen_ports.contains(&key) {
+            return false;
+        }
+        seen_ports.push(key);
+        true
+    });
+    lan.games.retain(|g| now - g.seen < 5.0);
+    lan.games.sort_by(|a, b| a.info.name.cmp(&b.info.name).then(a.addr.cmp(&b.addr)));
+    if now >= lan.next_query {
+        if let Some(sock) = lan.socket.as_ref() {
+            let _ = sock.send_to(discovery::QUERY, ("255.255.255.255", DISCOVERY_PORT));
+            let _ = sock.send_to(discovery::QUERY, ("127.0.0.1", DISCOVERY_PORT));
+        }
+        lan.sent_at = now;
+        lan.next_query = now + 1.5;
     }
 }
 
@@ -156,6 +281,7 @@ pub fn pump_network(
     state: Res<State<AppState>>,
     mut next: ResMut<NextState<AppState>>,
     time: Res<Time>,
+    mut hosted: ResMut<HostedServer>,
 ) {
     if let Some(rx) = &net.pending {
         match rx.try_recv() {
@@ -217,7 +343,19 @@ pub fn pump_network(
                 menu_msg.0 = Some(reason);
                 closed = Some(String::new());
             }
-            ServerMsg::Lobby(s) => lobby.state = Some(s),
+            ServerMsg::Lobby(s) => {
+                if net.me == Some(s.host) {
+                    if let Some(bots) = hosted.pending_bots.take() {
+                        net.send(ClientMsg::Lobby(LobbyCmd::Bots(bots)));
+                    }
+                    // Skirmish: straight into the match.
+                    if hosted.auto_start {
+                        hosted.auto_start = false;
+                        net.send(ClientMsg::Lobby(LobbyCmd::Start));
+                    }
+                }
+                lobby.state = Some(s);
+            }
             ServerMsg::Chat { from, text } => {
                 chat.lines.push(ChatLine { from, text, at: time.elapsed_secs_f64() });
                 chat.received += 1;
@@ -251,6 +389,8 @@ pub fn pump_network(
         net.me = None;
         net.status = NetStatus::Idle;
         lobby.state = None;
+        hosted.auto_start = false;
+        hosted.pending_bots = None;
         mres.start = None;
         *screen = MenuScreen::Main;
         if *state.get() != AppState::Menu {
@@ -260,7 +400,8 @@ pub fn pump_network(
 }
 
 /// Development helper: `CC_AUTOSTART=1` hosts a local game on port 47999, joins it and starts a
-/// match immediately (used for screenshots and smoke tests). `CC_SEED`, `CC_SIZE=small|large`.
+/// match immediately (used for screenshots and smoke tests). `CC_SEED`, `CC_SIZE=small|large|huge`,
+/// `CC_START=high`, `CC_BOTS=<n>` (computer opponents, `CC_BOT=brutal:rusher` picks them).
 pub fn dev_autostart(
     mut stage: Local<u8>,
     mut net: ResMut<Net>,
@@ -273,8 +414,9 @@ pub fn dev_autostart(
     }
     match *stage {
         0 => {
-            if hosted.start(47999, content.0.clone()).is_ok() {
-                net.connect("127.0.0.1:47999".into());
+            let config = cc_server::ServerConfig { bind: "0.0.0.0:47999".into(), name: "Autostart".into(), lan: false, ..Default::default() };
+            if let Ok(addr) = hosted.start(config, content.0.clone()) {
+                net.connect(addr.to_string());
             }
             *stage = 1;
         }
@@ -282,18 +424,31 @@ pub fn dev_autostart(
             if let (Some(me), Some(state)) = (net.me, lobby.state.as_ref())
                 && state.host == me
             {
+                use cc_core::settings::{BotConfig, BotDifficulty, BotStyle, StartResources, SystemSize};
                 let seed = std::env::var("CC_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(77);
                 let size = match std::env::var("CC_SIZE").as_deref() {
-                    Ok("small") => cc_core::settings::SystemSize::Small,
-                    Ok("large") => cc_core::settings::SystemSize::Large,
-                    _ => cc_core::settings::SystemSize::Medium,
+                    Ok("small") => SystemSize::Small,
+                    Ok("large") => SystemSize::Large,
+                    Ok("huge") => SystemSize::Huge,
+                    _ => SystemSize::Medium,
                 };
                 let start = match std::env::var("CC_START").as_deref() {
-                    Ok("high") => cc_core::settings::StartResources::High,
-                    _ => cc_core::settings::StartResources::Normal,
+                    Ok("high") => StartResources::High,
+                    _ => StartResources::Normal,
                 };
-                let s = cc_core::settings::MatchSettings { seed, size, start, ..state.settings.clone() };
+                let s = cc_core::settings::MatchSettings { seed, size, start, max_players: 8, ..state.settings.clone() };
                 net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
+                let bots: usize = std::env::var("CC_BOTS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                if bots > 0 {
+                    let cfg = std::env::var("CC_BOT").ok().map(|v| {
+                        let (d, st) = v.split_once(':').unwrap_or((v.as_str(), "balanced"));
+                        BotConfig {
+                            difficulty: BotDifficulty::ALL.into_iter().find(|x| x.label().eq_ignore_ascii_case(d)).unwrap_or_default(),
+                            style: BotStyle::ALL.into_iter().find(|x| x.label().eq_ignore_ascii_case(st)).unwrap_or_default(),
+                        }
+                    });
+                    net.send(ClientMsg::Lobby(LobbyCmd::Bots(vec![cfg.unwrap_or_default(); bots])));
+                }
                 *stage = 2;
             }
         }

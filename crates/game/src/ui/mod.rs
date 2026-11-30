@@ -2,6 +2,7 @@
 
 mod hud;
 mod menu;
+mod preview;
 pub mod settings_window;
 
 use bevy::prelude::*;
@@ -15,9 +16,10 @@ pub struct UiPlugin;
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<menu::MenuUi>()
+            .init_resource::<preview::PreviewCache>()
             .init_resource::<settings_window::SettingsWindow>()
             .init_resource::<hud::HudState>()
-            .add_systems(EguiPrimaryContextPass, setup_style)
+            .add_systems(EguiPrimaryContextPass, (setup_style, apply_ui_scale).chain())
             .add_systems(EguiPrimaryContextPass, menu::menu_ui.run_if(in_state(AppState::Menu)).after(setup_style))
             .add_systems(EguiPrimaryContextPass, menu::loading_ui.run_if(in_state(AppState::Loading)).after(setup_style))
             .add_systems(EguiPrimaryContextPass, (hud::planet_labels, hud::hud_ui).chain().run_if(in_state(AppState::InGame)).after(setup_style))
@@ -57,6 +59,21 @@ pub fn panel_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(10))
 }
 
+/// Scales the whole interface with the window (and the player's "Interface size").
+fn apply_ui_scale(
+    mut contexts: EguiContexts,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    settings: Res<crate::settings::Settings>,
+) -> Result {
+    let Ok(window) = windows.single() else { return Ok(()) };
+    let zoom = settings.ui_zoom(window.width(), window.height());
+    let ctx = contexts.ctx_mut()?;
+    if (ctx.zoom_factor() - zoom).abs() > 0.005 {
+        ctx.set_zoom_factor(zoom);
+    }
+    Ok(())
+}
+
 fn setup_style(mut contexts: EguiContexts, mut done: Local<bool>) -> Result {
     if *done {
         return Ok(());
@@ -76,15 +93,17 @@ fn setup_style(mut contexts: EguiContexts, mut done: Local<bool>) -> Result {
     v.widgets.hovered.corner_radius = CornerRadius::same(4);
     v.widgets.active.corner_radius = CornerRadius::same(4);
     ctx.set_visuals(v);
+    // The size comes from `apply_ui_scale` (Ctrl + / - would fight with it).
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         s.spacing.button_padding = egui::vec2(10.0, 5.0);
         for (style, font) in s.text_styles.iter_mut() {
             font.size = match style {
-                egui::TextStyle::Heading => 22.0,
-                egui::TextStyle::Body | egui::TextStyle::Button => 15.0,
-                egui::TextStyle::Small => 12.0,
-                egui::TextStyle::Monospace => 14.0,
+                egui::TextStyle::Heading => 24.0,
+                egui::TextStyle::Body | egui::TextStyle::Button => 16.5,
+                egui::TextStyle::Small => 13.5,
+                egui::TextStyle::Monospace => 15.0,
                 _ => font.size,
             };
         }

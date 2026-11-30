@@ -9,14 +9,16 @@ pub mod transport;
 use cc_core::PlayerId;
 use cc_core::content::{BuildingKind, UnitKind};
 use cc_core::research::TechKind;
-use cc_core::settings::MatchSettings;
+use cc_core::settings::{BotConfig, MatchSettings, SystemSize};
 use serde::{Deserialize, Serialize};
 
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 pub const DEFAULT_PORT: u16 = 47900;
+/// UDP port on which servers answer LAN discovery queries ([`discovery`]).
+pub const DISCOVERY_PORT: u16 = 47901;
 pub const TICK_RATE: u32 = 20;
 pub const TICK_DT: f32 = 1.0 / TICK_RATE as f32;
 /// A snapshot is sent every this many ticks (10 Hz).
@@ -32,6 +34,8 @@ pub struct LobbyPlayer {
     pub name: String,
     pub color: u8,
     pub ready: bool,
+    /// A computer opponent (added by the host).
+    pub bot: Option<BotConfig>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -52,6 +56,9 @@ pub enum LobbyCmd {
     /// Host only.
     Kick(PlayerId),
     Chat(String),
+    /// Host only: the computer opponents. Bots keep their name and colour by position, extra
+    /// ones are added, missing ones removed; the server keeps humans + bots within the limit.
+    Bots(Vec<BotConfig>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -61,6 +68,8 @@ pub struct MatchPlayer {
     pub color: u8,
     /// Index into the generated star system's home planets.
     pub slot: u8,
+    /// Computer opponent (a random style is resolved when the match starts).
+    pub bot: Option<BotConfig>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -224,6 +233,44 @@ pub enum ServerMsg {
     Pong(u64),
 }
 
+/// LAN discovery: a client broadcasts [`discovery::QUERY`] to [`DISCOVERY_PORT`]; every server
+/// on the network answers with [`discovery::REPLY`] followed by a postcard [`ServerInfo`].
+pub mod discovery {
+    pub const QUERY: &[u8; 8] = b"CCQUERY3";
+    pub const REPLY: &[u8; 8] = b"CCREPLY3";
+}
+
+/// What a server tells LAN clients about itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ServerInfo {
+    pub name: String,
+    /// TCP port to connect to.
+    pub port: u16,
+    pub protocol: u32,
+    pub content_hash: u64,
+    /// The host's commander name (empty before the host joined).
+    pub host: String,
+    pub humans: u8,
+    pub bots: u8,
+    pub max_players: u8,
+    pub size: SystemSize,
+    /// A match is running (joining is not possible right now).
+    pub in_match: bool,
+}
+
+impl ServerInfo {
+    pub fn encode_reply(&self) -> Vec<u8> {
+        let mut out = discovery::REPLY.to_vec();
+        out.extend(postcard::to_allocvec(self).unwrap_or_default());
+        out
+    }
+
+    pub fn decode_reply(bytes: &[u8]) -> Option<ServerInfo> {
+        let body = bytes.strip_prefix(discovery::REPLY.as_slice())?;
+        postcard::from_bytes(body).ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,5 +287,26 @@ mod tests {
         let m = ClientMsg::Command(GameCommand::AvatarMove { dir: [0.0, 0.6, 0.8] });
         let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
         assert!(matches!(back, ClientMsg::Command(GameCommand::AvatarMove { dir }) if dir == [0.0, 0.6, 0.8]));
+        let m = ClientMsg::Lobby(LobbyCmd::Bots(vec![BotConfig::default(); 3]));
+        let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
+        assert!(matches!(back, ClientMsg::Lobby(LobbyCmd::Bots(b)) if b.len() == 3));
+    }
+
+    #[test]
+    fn discovery_reply_round_trip() {
+        let info = ServerInfo {
+            name: "LAN party".into(),
+            port: 47900,
+            protocol: PROTOCOL_VERSION,
+            content_hash: 42,
+            host: "Ann".into(),
+            humans: 1,
+            bots: 2,
+            max_players: 4,
+            size: SystemSize::Huge,
+            in_match: false,
+        };
+        assert_eq!(ServerInfo::decode_reply(&info.encode_reply()), Some(info));
+        assert_eq!(ServerInfo::decode_reply(b"garbage"), None);
     }
 }

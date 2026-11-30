@@ -10,7 +10,8 @@ into one Cargo workspace.
 | `cc_core` | serde, ron, libm, glam | Resources, content database (`data/*.ron`, embedded with `include_str!`, validated, FNV-1a hash), research tree + effective stats (`research.rs`), combat rules (`CombatRules::hit`), match settings, **star-system generation** (`system.rs`), sphere geometry (`geo.rs`), deterministic RNG + 3D noise (`rng.rs`). No engine. |
 | `cc_protocol` | cc_core, postcard | `ClientMsg` / `ServerMsg`, `GameCommand`, `Snapshot`; TCP transport with `[u32 len][postcard]` frames and a thread per direction (taken from MMM). |
 | `cc_sim` | cc_core, cc_protocol | The authoritative simulation. |
-| `cc_server` | core, protocol, sim | Lobby + match lifecycle. Library (the client embeds it for "Host Game") and binary `cc-server`. |
+| `cc_bot` | core, protocol, sim | Computer opponents: decide from the `Sim` state, act through `Sim::command`. Example `arena` (bots against bots, headless). |
+| `cc_server` | core, protocol, sim, bot | Lobby (humans + bots) + match lifecycle, LAN discovery responder. Library (the client embeds it for Skirmish / Host) and binary `cc-server`. |
 | `cosmic-conflict` (`crates/game`) | bevy 0.20, bevy_egui 0.43, all of the above | Rendering, UI, input, the client-side mirror of the match. |
 
 ## Networking
@@ -27,6 +28,14 @@ into one Cargo workspace.
   `cc_sim::AVATAR_STEP_SECS` of sprinting), `PlayerSnap::avatar`.
 - `PROTOCOL_VERSION` 4: personal ship — `Board`, `Disembark`, `ShipMove { pos }`,
   `PlayerSnap::{ship, piloting}`; landing pads from `StarSystem::landing_pad`.
+- `PROTOCOL_VERSION` 5: `LobbyPlayer::bot` / `MatchPlayer::bot` (`BotConfig { difficulty,
+  style }`), `LobbyCmd::Bots(Vec<BotConfig>)` (host; reconciled by position, bots sorted by id,
+  `Kick` removes a bot), `SystemSize::Huge`.
+- **LAN discovery** (`cc_protocol::discovery`): the client broadcasts `CCQUERY3` to UDP
+  `DISCOVERY_PORT` (47901) every 1.5 s while the join screen is open (and to 127.0.0.1); a server
+  with `ServerConfig::lan` answers `CCREPLY3` + postcard `ServerInfo` (name, TCP port, host, humans,
+  bots, seats, size, in match, protocol, content hash). Only one server per machine can own the
+  port; others are still reachable by address.
 - The star system is generated from the seed on server and clients; `MapReady { map_hash }`
   checks they agree. `PROTOCOL_VERSION` and the content hash are checked on `Hello`.
 - Lifecycle: `Lobby → Loading → Running → GameOver → Lobby`.
@@ -89,15 +98,48 @@ auras and the sensor API.
 - Snapshots still go to everyone; enemy cloaked units are therefore drawn by clients until the
   server filters per player.
 
+## Computer opponents (`cc_bot`)
+
+- `Bot::new(&sim, player, BotConfig, seed)`, `Bot::tick(&mut sim)` before every `Sim::step` (the
+  server keeps the bots in `Phase::Loading/Running`). `cc_bot::resolve` turns `BotStyle::Random`
+  into a concrete style (seeded); the server resolves before `StartGame`, so clients see it.
+- `Profile` (per difficulty): decision intervals (economy 0.5–3 s, army 0.4–2.5 s), drones per
+  planet, construction sites, labs, building factor, first attack, attack ratio, expansions,
+  invasions, gather / focus fire / retreat / adapt, army cap, misjudgement. Insane = Brutal +
+  `PlayerInit::bonus` 1.5 (income and mining in `Sim::economy`).
+- `plan.rs` (per style): building rules (`kind, role Home|Colony|Beachhead, count, after s,
+  min income`), research order (the rest follows, lowest tier first), ground and fleet mix
+  (population shares). Unknown ids are skipped; a test checks all ids exist.
+- Each decision builds a `View` (own units by role, own buildings, bases with their role, enemies
+  with fighting values √(dps × toughness) against ground and space, shield-dome bonus) and spends
+  a `Wallet` with holds: builders on unbuilt sites → army if threatened → housing → drones →
+  extractors (the resource furthest below `income_mix`, near an idle drone) → plan buildings (+
+  anti-air / detectors when needed, more defences / labs / yards when rich) → colony ships
+  (expansion to the richest safe neutral planet, invasion site with ≥ 60 m to armed enemy
+  things) → research (urgent answers first) → army (mix deficit, adapted; strength per
+  population once housed out; 4 housing kept free).
+- Military: per planet the ground army defends (enemies near own buildings), attacks enemy
+  buildings on the same planet when `attack_ratio` stronger (beachheads always), else rallies;
+  the fleet defends every base, otherwise `Home → Gather (150 m off the target) → Attack` on the
+  enemy planet with the best value / defence ratio, retreats below half the local strength; a
+  maxed-out army lowers its ratio after 75 s. `engage` scores targets by worth, danger, distance
+  and wounds, focus fire shares targets up to ~4 s of damage.
+- Arena (`cargo run --release -p cc_bot --example arena -- --minutes 40 --seed 7 --size medium
+  brutal:balanced normal:rusher …`): 30 game minutes take ~3 s. Typical: Brutal beats Normal in
+  ~18 min, Easy in ~13; Insane beats Brutal; equal strong bots can stall once every planet is
+  mined out.
+
 ## Client (`crates/game/src`)
 
 | Module | Role |
 |---|---|
-| `main.rs` | app, states `Menu → Loading → InGame`, resources |
-| `net.rs` | connection thread, message pump, embedded server, `CC_AUTOSTART` |
-| `settings.rs` | persisted settings (RON in the OS config dir): name, address, colour, volume, camera speed, `Graphics` (preset + options) |
+| `main.rs` | app, states `Menu → Loading → InGame`, `MenuScreen` (Main, Skirmish, Host, Join, Lobby), resources |
+| `net.rs` | connection thread, message pump, embedded server (`HostedServer`: skirmish auto-start, bots sent after joining so the host keeps seat 0 and its colour), `LanBrowser` (discovery), `lan_address`, `CC_AUTOSTART` |
+| `settings.rs` | persisted settings (RON in the OS config dir): name, address, recent addresses, colour, volume, camera speed, `Graphics` (preset + options), `HostSetup` (last match setup and bots) |
 | `audio.rs` | sound effects through the `Sound` resource |
-| `ui/menu.rs` | main menu, host/join, lobby (colours, settings, chat), loading screen |
+| `ui/menu.rs` | pages scroll and fall back to one column below ~980 pt width (`page`, `page_area`, `two_columns`); main menu (cards, name, colour), setup screen for skirmish / host (system settings with 🎲, opponents list, network), join screen (LAN list, direct connect, recent), lobby (players + editable bots, colours, chat, system settings), loading screen with the players |
+| `ui/mod.rs` | style (fonts 16.5 / 13.5 / 24 pt), `apply_ui_scale`: egui zoom = min(window height / 900, width / 1100) clamped to 1–2.4, × the player's "Interface size" (`Settings::ui_scale`, 75–200 %); keyboard zoom off |
+| `ui/preview.rs` | top-down map of the system the settings generate (cached), home worlds in player colours |
 | `ui/settings_window.rs` | settings window (graphics presets and options, volume, camera speed), from the main menu and the in-game menu |
 | `ui/hud.rs` | resources, planet list, selection panel (build menu grouped by category, train, lab research, unit stats: armour, shields, weapon, sensors, auras), research tree window (tiers × field lanes, prerequisite paths painted with egui), notices, planet labels, end screen |
 | `game/scene.rs` | camera (HDR, TonyMcMapface), star field, sun (surface + corona shader), point light and directional shadow light, menu backdrop |
@@ -190,7 +232,10 @@ cargo run                                          # play
 CC_AUTOSTART=1 cargo run                           # host on port 47999 and start a match at once
 CC_AUTOSTART=1 CC_AUTOPLAY=1 cargo run             # ... and build extractors, a habitat, train drones
 CC_AUTOSTART=lobby cargo run                       # host and stay in the lobby
-CC_SEED=5 CC_SIZE=small|large CC_START=high        # match settings for CC_AUTOSTART
+CC_AUTOSTART=1 CC_BOTS=3 CC_BOT=brutal:rusher      # ... with computer opponents
+CC_MENU=skirmish|host|join                         # open that menu screen
+CC_SKIRMISH=1                                      # start the saved skirmish setup at once
+CC_SEED=5 CC_SIZE=small|large|huge CC_START=high   # match settings for CC_AUTOSTART
 CC_SYSTEM_VIEW=1 CC_CAM_DIST=1500                  # start in system view / at that camera distance
 CC_CAM_TILT=72 CC_CAM_HEADING=35                   # planet view tilt / heading in degrees (0 = top view)
 CC_SHOWCASE=1                                      # server: all research + one of every unit / building at the start
@@ -203,7 +248,8 @@ CC_SETTINGS=1                                      # open the settings window at
 CC_FOCUS=2                                         # start the planet view at planet id 2 instead of home
 CC_FPS=1                                           # log the frame rate every 2 s (asks for no vsync)
 CC_FIRST_PERSON=1                                  # step out into first person as soon as the match runs
-cargo run -p cc_server -- --port 47900             # dedicated server
+cargo run -p cc_server -- --port 47900             # dedicated server (--name, --bots N, --difficulty D, --no-lan)
+cargo run --release -p cc_bot --example arena -- hard:turtle brutal:armada   # bots against bots
 ```
 
 Run the client through `cargo run` (the `dev` feature links Bevy dynamically; the binary alone

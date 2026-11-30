@@ -16,7 +16,7 @@
   sector and copied into every sector, so all players get the same neighbourhood.
 - Generated deterministically from the match seed on the server and every client
   (`cc_core::system`); the clients report a hash after loading.
-- Sizes: Small / Medium / Large = 1 / 2 / 3 neutral planets per player.
+- Sizes: Small / Medium / Large / Huge = 1 / 2 / 3 / 4 neutral planets per player.
 - Biomes (look only, for now): Terran, Jungle, Desert, Ice, Volcanic, Barren, Toxic. Seas (water,
   ice, lava, acid) are flat and walkable.
 
@@ -126,6 +126,27 @@ Every unit and building has **sensors** (ranges in metres, straight-line distanc
 A player without any core building (Command Center / Outpost) and without a colony ship is
 defeated. The last player standing wins. Surrender and disconnecting count as defeat.
 
-## 8. Ideas / roadmap
+## 8. Matches and computer opponents
+
+- **Skirmish**: you against computer opponents on a local server; the match starts at once.
+  **Host**: the same setup plus a lobby friends join (game name, port, visible on the LAN).
+  **Join**: games on the local network are listed automatically (UDP broadcast); otherwise an
+  address, with the last ones remembered.
+- Setup: system size, seats (2–8, humans + bots), resources, start stock, seed — each with a 🎲,
+  "Surprise me" rolls everything. Opponents can be added one by one (difficulty + style) or rolled
+  (random number, difficulty and style). A preview map shows the generated system.
+- A bot gives its seat to a human who joins a full lobby.
+- **Difficulties**: Easy, Normal, Hard, Brutal follow exactly the human rules and differ in how
+  often and how well they decide (economy size, expansions, invasions, gathering the fleet, focus
+  fire, retreating, adapting to the enemy). **Insane** is Brutal with +50 % income and mining.
+- **Styles**: Balanced; Rusher (early fleet and invasions); Turtle (defences, shields, research,
+  late army); Armada (shipyards first); Expander (colonises everything); Random (revealed at the
+  start).
+- Bots use everything: drones and extractors on every planet they hold, housing, every
+  production / defence / sensor building, the whole research tree, colony ships, and invasions —
+  an outpost far from the enemy base on an enemy planet, then a factory and a ground army there
+  (ground units cannot leave their planet).
+
+## 9. Ideas / roadmap
 
 See [STATUS.md](STATUS.md).

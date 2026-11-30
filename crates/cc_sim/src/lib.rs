@@ -119,6 +119,8 @@ pub struct PlayerState {
     pub ship: Option<EntityId>,
     /// Flying the personal ship (the avatar is inside it).
     pub piloting: bool,
+    /// Income and mining multiplier (1 for everyone but the Insane computer opponent).
+    pub bonus: f32,
 }
 
 impl PlayerState {
@@ -132,6 +134,14 @@ pub struct PlayerInit {
     pub id: PlayerId,
     /// Which home planet of the star system.
     pub slot: u8,
+    /// Income and mining multiplier (see [`PlayerState::bonus`]).
+    pub bonus: f32,
+}
+
+impl PlayerInit {
+    pub fn new(id: PlayerId, slot: u8) -> Self {
+        PlayerInit { id, slot, bonus: 1.0 }
+    }
 }
 
 pub struct Sim {
@@ -255,6 +265,7 @@ impl Sim {
                 avatar: None,
                 ship: None,
                 piloting: false,
+                bonus: p.bonus.max(0.0),
             });
             sim.stats.insert(p.id, base.clone());
             let Some(home) = sim.system.home_of(p.slot) else { continue };
@@ -937,6 +948,7 @@ impl Sim {
         }
         for (owner, rate) in gains {
             if let Some(p) = self.player_mut(owner) {
+                let rate = rate.map(|r| r * p.bonus);
                 for (i, r) in rate.iter().enumerate() {
                     p.stock[i] += r * dt;
                     p.income[i] += r;

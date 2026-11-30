@@ -34,6 +34,9 @@ pub enum AppState {
 pub enum MenuScreen {
     #[default]
     Main,
+    /// Match setup against computer opponents (local server, starts at once).
+    Skirmish,
+    /// Match setup for a multiplayer game (opens a lobby).
     Host,
     Join,
     Lobby,
@@ -100,7 +103,8 @@ fn main() {
         .init_resource::<net::IncomingSnapshots>()
         .init_resource::<net::MenuMessage>()
         .init_resource::<net::Notices>()
+        .init_resource::<net::LanBrowser>()
         .add_plugins((ui::UiPlugin, game::GamePlugin, audio::SoundPlugin))
-        .add_systems(Update, (net::pump_network, net::dev_autostart))
+        .add_systems(Update, (net::pump_network, net::dev_autostart, net::lan_search))
         .run();
 }

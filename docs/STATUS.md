@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-11-30 (first-person mode)._
+_Last updated: 2026-11-30 (first-person mode, personal ship, session 3 — merged)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -180,9 +180,46 @@ _Last updated: 2026-11-30 (first-person mode)._
 - Test: `personal_ship_boards_flies_lands_and_is_lost`; client: gravity inverse-square test.
 - Ideas: crash damage ∝ impact speed, ship weapons, engine sound, a cockpit view.
 
+## Session 3 (2026-11-30) — computer opponents, new skirmish / host / join menus
+
+- **`cc_bot`**: computer opponents with five difficulties (Easy, Normal, Hard, Brutal, Insane =
+  Brutal + 50 % income) and five styles (Balanced, Rusher, Turtle, Armada, Expander) + Random.
+  They use everything: drones and extractors on every planet they hold (the scarcest resource
+  first), housing ahead of need, production / research / defence / sensor buildings from the
+  style's plan, the whole research tree (answers to stealth, fleets and shields first), colony
+  ships to the richest safe neutral planets, **invasions** (outpost far from the enemy base on
+  its planet → factory → ground army), an army mix that counters the enemy, ground defence and
+  attacks per planet, a fleet that defends, picks the softest valuable target, gathers, focuses
+  fire and retreats. Arena results: Brutal beats Normal in ~18 min, Easy in ~13; Insane beats
+  Brutal; Hard beats Normal; 4-player FFA works.
+- **Server**: bots in the lobby (`LobbyCmd::Bots`, names, colours, kick removes), a joining human
+  takes a bot's seat in a full lobby, bots tick before every step, LAN discovery responder,
+  `cc-server --bots N --difficulty D --no-lan`. Protocol v5 (v3 before merging with first person / personal ship). `SystemSize::Huge` (4 neutral planets
+  per player), `PlayerInit::bonus`.
+- **Client menus** redone: main menu cards (name, colour), **Skirmish** (local server, starts at
+  once) and **Host** setup screens with a live system preview map, size / seats / resources /
+  start stock / seed each with 🎲, "Surprise me", opponents list (difficulty + style per bot, 🎲
+  per bot, "Random opponents" = random count / difficulty / style, set all), network panel (game
+  name, port, LAN visibility, the address friends type); **Join** with an automatic LAN game list
+  (players, bots, size, status, ping), direct connect and recent addresses; **Lobby** with the
+  same controls for the host, editable bots, ready state, copyable join address; loading screen
+  lists the players with bot levels. The setup is remembered in `settings.ron`.
+- **Bigger, resolution-independent interface**: the whole UI (menus and HUD) scales with the
+  window (laid out for 1100 × 900 points; ~1.5× on a 1440p screen), bigger base fonts, an
+  "Interface size" setting (75–200 %) in the settings window; menu pages scroll and stack into
+  one column on narrow windows.
+- Tests: 60 (UI zoom; bots build up, every style × difficulty plays, Brutal beats Easy, random style
+  resolution, plan ids exist; lobby with bots over TCP incl. seat hand-over; LAN discovery;
+  protocol round trips; settings).
+- Known limits / ideas: once every deposit is mined out, two strong bots can stall (both fleets
+  maxed behind defences) — ideas: ships that siege from outside turret range, deposit
+  regeneration or metal-only late units; bots see everything (there is no fog of war yet — when
+  it arrives, `Bot::view` must use the player's visibility); bots do not use probes, surveyors or
+  infiltrator raids yet; teams / alliances (FFA only); a spectator mode to watch bots.
+
 ## Roadmap
 
-1. **Computer opponents** (like `mmm_bot`): needed to play alone.
+1. ~~**Computer opponents**~~ (session 3); teams and alliances, spectators.
 2. **Transports**: carry ground units to other planets (invasions); drop pods.
 3. **Fog of war** enforced by the server (as in MMM) — in progress by a teammate; sensors,
    sensor buildings, stealth / detection and their research are in (session 2c).

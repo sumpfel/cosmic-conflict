@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/cc_core", "crates/cc_protocol", "crates/cc_sim", "crates/cc_server", "crates/game"]
+members = ["crates/cc_core", "crates/cc_protocol", "crates/cc_sim", "crates/cc_bot", "crates/cc_server", "crates/game"]
 default-members = ["crates/game"]
 
 [workspace.package]
@@ -21,6 +21,7 @@ env_logger = "0.11"
 cc_core = { path = "crates/cc_core" }
 cc_protocol = { path = "crates/cc_protocol" }
 cc_sim = { path = "crates/cc_sim" }
+cc_bot = { path = "crates/cc_bot" }
 cc_server = { path = "crates/cc_server" }
 
 # Fast incremental builds: optimize deps, lightly optimize our code.

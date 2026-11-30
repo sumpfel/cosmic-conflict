@@ -128,6 +128,22 @@ pub fn settings_ui(
                 ui.label("Camera speed");
                 ui.add(egui::Slider::new(&mut s.camera_speed, 0.3..=3.0));
                 ui.end_row();
+                ui.label("Interface size").on_hover_text("Grows with the window on its own; this makes everything bigger or smaller on top");
+                ui.horizontal(|ui| {
+                    // Steps instead of a slider: the slider would move under the pointer.
+                    let i = crate::settings::UI_SCALES.iter().position(|v| (*v - s.ui_scale).abs() < 0.01).unwrap_or(2);
+                    if ui.add_enabled(i > 0, egui::Button::new(RichText::new("A−").size(14.0))).clicked() {
+                        s.ui_scale = crate::settings::UI_SCALES[i - 1];
+                    }
+                    ui.label(RichText::new(format!("{:.0} %", s.ui_scale * 100.0)).strong());
+                    if ui.add_enabled(i + 1 < crate::settings::UI_SCALES.len(), egui::Button::new(RichText::new("A+").size(18.0))).clicked() {
+                        s.ui_scale = crate::settings::UI_SCALES[i + 1];
+                    }
+                    if (s.ui_scale - 1.0).abs() > 0.01 && ui.small_button("Reset").clicked() {
+                        s.ui_scale = 1.0;
+                    }
+                });
+                ui.end_row();
             });
             ui.add_space(8.0);
             if ui.button("Close").clicked() {
@@ -135,11 +151,13 @@ pub fn settings_ui(
             }
         });
     let graphics_changed = s.graphics != settings.graphics;
-    if graphics_changed || s.volume != settings.volume || s.camera_speed != settings.camera_speed {
+    let scale_changed = s.ui_scale != settings.ui_scale;
+    if graphics_changed || scale_changed || s.volume != settings.volume || s.camera_speed != settings.camera_speed {
         settings.graphics = s.graphics;
         settings.volume = s.volume;
         settings.camera_speed = s.camera_speed;
-        if graphics_changed {
+        settings.ui_scale = s.ui_scale;
+        if graphics_changed || scale_changed {
             settings.save();
         } else {
             win.dirty = true;

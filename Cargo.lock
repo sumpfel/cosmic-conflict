@@ -2245,6 +2245,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc_bot"
+version = "0.1.0"
+dependencies = [
+ "cc_core",
+ "cc_protocol",
+ "cc_sim",
+]
+
+[[package]]
 name = "cc_core"
 version = "0.1.0"
 dependencies = [
@@ -2268,6 +2277,7 @@ dependencies = [
 name = "cc_server"
 version = "0.1.0"
 dependencies = [
+ "cc_bot",
  "cc_core",
  "cc_protocol",
  "cc_sim",
