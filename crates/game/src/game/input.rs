@@ -521,7 +521,9 @@ pub fn draw_overlays(
             }
         }
     }
-    for u in world.units.values() {
+    // My first-person avatar carries the camera; its health is in the HUD instead.
+    let my_avatar = world.my_stats().and_then(|s| s.avatar);
+    for u in world.units.values().filter(|u| Some(u.snap.id) != my_avatar) {
         let def = content.unit(u.snap.kind);
         let Some(st) = world.stats_of(u.snap.owner).map(|s| s.unit(u.snap.kind)) else { continue };
         let r = def.radius * UNIT_SCALE;

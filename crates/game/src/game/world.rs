@@ -194,8 +194,10 @@ pub fn apply_snapshots(
             if let Some(v) = world.units.remove(&id) {
                 commands.entity(v.entity).despawn();
                 let r = content.unit(v.snap.kind).radius;
-                // Colony ships "disappear" when they land; everything else explodes.
-                if !content.unit(v.snap.kind).colonizer || v.snap.hp < content.unit(v.snap.kind).hp * 0.5 {
+                // Colony ships "disappear" when they land, avatars when their player goes back to
+                // command; everything else explodes.
+                let def = content.unit(v.snap.kind);
+                if !def.avatar && (!def.colonizer || v.snap.hp < def.hp * 0.5) {
                     effects.explosion(v.pos, r * 2.5);
                 }
             }

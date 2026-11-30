@@ -22,6 +22,9 @@ into one Cargo workspace.
   Per-player messages (`Notice`) go only to that player. No fog of war yet.
 - `PROTOCOL_VERSION` 2: `GameCommand::Research { building, tech }` / `CancelResearch`,
   `MAX_RESEARCH_QUEUE`.
+- `PROTOCOL_VERSION` 3: first person — `EnterFirstPerson { planet }`, `LeaveFirstPerson`,
+  `AvatarMove { dir }` (client-moved avatar, the server limits each step to
+  `cc_sim::AVATAR_STEP_SECS` of sprinting), `PlayerSnap::avatar`.
 - The star system is generated from the seed on server and clients; `MapReady { map_hash }`
   checks they agree. `PROTOCOL_VERSION` and the content hash are checked on `Hello`.
 - Lifecycle: `Lobby → Loading → Running → GameOver → Lobby`.
@@ -103,6 +106,7 @@ auras and the sensor API.
 | `game/world.rs` | `ClientWorld`: applies snapshots, effective stats per player, spawns/despawns visuals, interpolates movement |
 | `game/loading.rs` | regenerates the system on a background thread, spawns planets and deposits, sends the hash |
 | `game/camera.rs` | planet view pivoting on a surface point (heading + tilt, parallel-transport panning, stays out of terrain and buildings), system view around the sun, free-flying camera; eased mode switches |
+| `game/first_person.rs` | first-person mode: waits for the server's avatar, cursor lock, mouse look, walking on the sphere, jumping, climbing (one slope rule over terrain + building boxes from the GLB bounds), gravity ∝ planet radius, position reports, back to the planet view on Esc / death; disables `orbit_camera` and `handle_input` while walking |
 | `game/input.rs` | picking (screen-space, occluded by planets), selection, orders, placement ghost, overlays (health and shield bars, sensor range rings) |
 | `game/effects.rs` | tracers per damage kind (kinetic streaks, laser beams, ion arcs, plasma bolts; explosive / plasma impacts), explosions, order pings |
 
@@ -196,6 +200,7 @@ CC_GRAPHICS=low|medium|high|ultra                  # graphics preset for this ru
 CC_SETTINGS=1                                      # open the settings window at start
 CC_FOCUS=2                                         # start the planet view at planet id 2 instead of home
 CC_FPS=1                                           # log the frame rate every 2 s (asks for no vsync)
+CC_FIRST_PERSON=1                                  # step out into first person as soon as the match runs
 cargo run -p cc_server -- --port 47900             # dedicated server
 ```
 

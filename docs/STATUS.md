@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-11-17 (session 2d)._
+_Last updated: 2026-11-30 (first-person mode)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -137,6 +137,29 @@ _Last updated: 2026-11-17 (session 2d)._
   with two clients (host + join on 127.0.0.1).
 - **Next:** proximity chat once first-person mode exists — `All` / `Nearby` channels, the server
   filters recipients by distance to the possessed unit (needs a protocol bump).
+
+### First-person mode (2026-11-30, teammate) — SCRUM-45
+
+- **HUD button "First person"** (top bar) → `GameCommand::EnterFirstPerson { planet }`: the
+  server spawns the player's **Commander** (`data/units.ron`, `avatar: true`, trooper model, not
+  trainable, no housing) next to an own command centre / outpost on the focused planet, else at
+  home, and names it in `PlayerSnap::avatar`. Each entry spawns a fresh one at the base.
+- **Controls** (`game/first_person.rs`): WASD walk, Shift sprint, mouse look (cursor locked),
+  Space jump; **Esc** → `LeaveFirstPerson`, the avatar is removed and the planet view eases back
+  to where it stood. **Dying** sends you back to command mode with a notice.
+- **One ground rule**: walk up anything up to 45°; steeper ground in front (cliff, wall,
+  building) is climbed at 3.5 m/s while you keep walking into it, then you step onto the top.
+  Gravity points to the planet's centre and grows with its radius (smaller moons: higher
+  jumps). Buildings are solid boxes from their GLB bounds (`model_box`).
+- **Network**: the client moves the avatar and sends `AvatarMove { dir }` 10×/s; the server
+  accepts at most 0.6 s of sprinting (+2 m) per message (no teleports). Avatars take no
+  orders, are not pushed by separation, and are normal targets for enemy weapons.
+  `PROTOCOL_VERSION` 3.
+- Dev helper: `CC_FIRST_PERSON=1` steps out as soon as the match runs.
+- Tests: `first_person_avatar_spawns_moves_and_dies`, `enemies_shoot_at_an_avatar` (sim),
+  `AvatarMove` round trip (protocol), roof footprint (`first_person::tests`).
+- Ideas: a sidearm for the Commander (shoot from first person), proximity chat (`Nearby`
+  channel), fall damage, a third-person toggle, head bob / footstep sounds.
 
 ## Roadmap
 

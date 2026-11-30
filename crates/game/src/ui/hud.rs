@@ -15,6 +15,7 @@ use super::settings_window::SettingsWindow;
 use super::{ACCENT, BAD, DIM, GOOD, panel_frame, player_color32, res_color};
 use crate::audio::{Sfx, Sound};
 use crate::game::camera::OrbitCam;
+use crate::game::first_person::{FirstPerson, Mode as FpMode};
 use crate::game::input::{Drag, Placement, SENSOR_COLORS, Selection, my_builders, sensor_ranges};
 use crate::game::world::ClientWorld;
 use crate::net::{ChatLine, ChatLog, HostedServer, MatchRes, Net, Notices};
@@ -485,7 +486,7 @@ pub fn hud_ui(
     mut placement: ResMut<Placement>,
     drag: Res<Drag>,
     mut orbit: Option<ResMut<OrbitCam>>,
-    (mut hud, mut settings_window): (ResMut<HudState>, ResMut<SettingsWindow>),
+    (mut hud, mut settings_window, mut fp): (ResMut<HudState>, ResMut<SettingsWindow>, ResMut<FirstPerson>),
     mut sound: ResMut<Sound>,
     time: Res<Time>,
     mut next: ResMut<NextState<AppState>>,
@@ -542,7 +543,7 @@ pub fn hud_ui(
             hud.dev_selected = true;
         }
     }
-    if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::R)) {
+    if !fp.walking() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::R)) {
         hud.research_open = !hud.research_open;
     }
 
@@ -570,6 +571,23 @@ pub fn hud_ui(
                 let done = world.my_techs().len();
                 if ui.button(format!("Research {done}/{} (R)", content.techs.len())).clicked() {
                     hud.research_open = !hud.research_open;
+                }
+                match fp.mode {
+                    FpMode::Command => {
+                        let tip = "Walk on the planet as your Commander: you spawn at your base. WASD walk, Shift sprint, Space jump, walk into walls to climb. Esc returns.";
+                        if ui.button("First person").on_hover_text(tip).clicked() {
+                            let planet = orbit.as_ref().and_then(|o| o.focus).or(world.home_planet()).unwrap_or(0);
+                            fp.request_enter(&net, planet);
+                            hud.research_open = false;
+                            sound.ui(Sfx::Click);
+                        }
+                    }
+                    FpMode::Entering { .. } => {
+                        ui.add_enabled(false, egui::Button::new("Stepping out…"));
+                    }
+                    FpMode::Walking => {
+                        ui.label(RichText::new("FIRST PERSON · Esc: back to command").small().color(ACCENT));
+                    }
                 }
                 ui.label(RichText::new(format!("{:.0} ms", net.ping_ms)).small().color(DIM));
                 if let Some(o) = orbit.as_ref() {
@@ -946,6 +964,25 @@ pub fn hud_ui(
         if !open {
             hud.research_open = false;
         }
+    }
+
+    // --- First person: crosshair, controls, health ------------------------------------------
+    if fp.walking() {
+        let c = ctx.content_rect().center();
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "crosshair".into()));
+        p.circle_stroke(c, 3.0, egui::Stroke::new(1.5, Color32::from_white_alpha(210)));
+        egui::Area::new("fp_hint".into()).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0)).show(&ctx, |ui| {
+            panel_frame().show(ui, |ui| {
+                if let Some(u) = fp.avatar().and_then(|id| world.units.get(&id)) {
+                    let max = world.stats_of(world.me).map(|s| s.unit(u.snap.kind).hp).unwrap_or(content.unit(u.snap.kind).hp);
+                    let f = (u.snap.hp / max).clamp(0.0, 1.0);
+                    let color = if f > 0.35 { GOOD } else { BAD };
+                    ui.add(egui::ProgressBar::new(f).desired_width(260.0).fill(color).text(format!("Commander {:.0}/{:.0}", u.snap.hp, max)));
+                }
+                let climb = if fp.climbing { " · climbing" } else { "" };
+                ui.label(RichText::new(format!("WASD walk · Shift sprint · Space jump · walk into walls to climb · Esc back{climb}")).small().color(DIM));
+            });
+        });
     }
 
     // --- Notices ---------------------------------------------------------------------------

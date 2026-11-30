@@ -28,6 +28,9 @@ use cc_protocol::*;
 
 pub const MAX_QUEUE: usize = 5;
 pub const POP_LIMIT: u32 = 200;
+/// An `AvatarMove` may cover at most this many seconds of sprinting (+ 2 m), so a client
+/// cannot teleport its avatar, while a short network hitch does not rubber-band it.
+pub const AVATAR_STEP_SECS: f32 = 0.6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Loc {
@@ -103,6 +106,8 @@ pub struct PlayerState {
     pub surrendered: bool,
     /// Finished research (index = tech kind).
     pub techs: Vec<bool>,
+    /// The avatar while the player is in first person.
+    pub avatar: Option<EntityId>,
 }
 
 impl PlayerState {
@@ -236,6 +241,7 @@ impl Sim {
                 defeated: false,
                 surrendered: false,
                 techs: vec![false; sim.content.techs.len()],
+                avatar: None,
             });
             sim.stats.insert(p.id, base.clone());
             let Some(home) = sim.system.home_of(p.slot) else { continue };
@@ -440,8 +446,13 @@ impl Sim {
         }
     }
 
+    /// The player's units among `ids` that take orders (avatars are moved by their client).
     fn owned_units(&self, player: PlayerId, ids: &[EntityId]) -> Vec<EntityId> {
-        let mut v: Vec<EntityId> = ids.iter().copied().filter(|id| self.units.get(id).is_some_and(|u| u.owner == player)).collect();
+        let mut v: Vec<EntityId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.units.get(id).is_some_and(|u| u.owner == player && !self.content.unit(u.kind).avatar))
+            .collect();
         v.sort_unstable();
         v.dedup();
         v
@@ -453,6 +464,13 @@ impl Sim {
             return;
         }
         match cmd {
+            GameCommand::EnterFirstPerson { planet } => self.enter_first_person(player, planet),
+            GameCommand::LeaveFirstPerson => {
+                if let Some(id) = self.player_mut(player).and_then(|p| p.avatar.take()) {
+                    self.units.remove(&id);
+                }
+            }
+            GameCommand::AvatarMove { dir } => self.move_avatar(player, dir),
             GameCommand::Move { units, to } => {
                 let ids = self.owned_units(player, &units);
                 let mut stranded = false;
@@ -693,6 +711,45 @@ impl Sim {
                     p.surrendered = true;
                 }
             }
+        }
+    }
+
+    /// Spawns the player's avatar next to an own core building (command centre / outpost):
+    /// on `planet` if there is one, else on the home planet, else at any.
+    fn enter_first_person(&mut self, player: PlayerId, planet: u16) {
+        let Some(kind) = self.content.avatar_kind() else { return };
+        let Some(p) = self.player(player) else { return };
+        if p.avatar.is_some_and(|id| self.units.contains_key(&id)) {
+            return;
+        }
+        let home = self.system.home_of(p.slot).map(|h| h.id);
+        let cores: Vec<&Building> = self.buildings.values().filter(|b| b.owner == player && b.finished() && self.content.building(b.kind).core).collect();
+        let base = cores.iter().find(|b| b.planet == planet).or_else(|| cores.iter().find(|b| Some(b.planet) == home)).or(cores.first());
+        let Some(base) = base else {
+            self.notice(player, "You need a command centre or outpost to step out.");
+            return;
+        };
+        let (bplanet, bdir, bkind) = (base.planet, base.dir, base.kind);
+        let r = self.system.planets[bplanet as usize].radius;
+        let ring = (self.content.building(bkind).radius + 2.5) / r;
+        let dir = geo::offset(bdir, self.tick as f32 * 0.37, ring);
+        let id = self.spawn_unit(player, kind, Loc::Ground { planet: bplanet, dir });
+        if let Some(p) = self.player_mut(player) {
+            p.avatar = Some(id);
+        }
+    }
+
+    /// Accepts the client's avatar position, limited to what it could have walked.
+    fn move_avatar(&mut self, player: PlayerId, dir: [f32; 3]) {
+        let Some(id) = self.player(player).and_then(|p| p.avatar) else { return };
+        let Some(goal) = vec(dir).map(Vec3::normalize) else { return };
+        let Some(u) = self.units.get(&id) else { return };
+        let speed = self.stats_of(player).unit(u.kind).speed;
+        let Loc::Ground { planet, dir: here } = u.loc else { return };
+        let r = self.system.planets[planet as usize].radius;
+        let (d, _) = geo::step_towards(here, goal, (speed * AVATAR_STEP_SECS + 2.0) / r);
+        if let Some(u) = self.units.get_mut(&id) {
+            u.loc = Loc::Ground { planet, dir: d };
         }
     }
 
@@ -1203,8 +1260,13 @@ impl Sim {
 
     /// Pushes overlapping ground units apart along the surface, and ships apart in space.
     fn separate(&mut self) {
-        let list: Vec<(EntityId, Loc, f32)> =
-            self.units.values().map(|u| (u.id, u.loc, self.content.unit(u.kind).radius)).collect();
+        // Avatars are placed by their client and are not pushed around.
+        let list: Vec<(EntityId, Loc, f32)> = self
+            .units
+            .values()
+            .filter(|u| !self.content.unit(u.kind).avatar)
+            .map(|u| (u.id, u.loc, self.content.unit(u.kind).radius))
+            .collect();
         let mut push: HashMap<EntityId, Vec3> = HashMap::new();
         for i in 0..list.len() {
             for j in (i + 1)..list.len() {
@@ -1249,6 +1311,19 @@ impl Sim {
 
     fn cleanup_dead(&mut self) {
         self.units.retain(|_, u| u.hp > 0.0);
+        // A dead avatar sends its player back to command mode.
+        let fallen: Vec<PlayerId> = self
+            .players
+            .iter()
+            .filter(|p| p.avatar.is_some_and(|id| !self.units.contains_key(&id)))
+            .map(|p| p.id)
+            .collect();
+        for id in fallen {
+            if let Some(p) = self.player_mut(id) {
+                p.avatar = None;
+            }
+            self.notice(id, "You were killed — back in command.");
+        }
         let dead: Vec<(PlayerId, BuildingKind, Vec<UnitKind>)> =
             self.buildings.values().filter(|b| b.hp <= 0.0).map(|b| (b.owner, b.kind, b.queue.clone())).collect();
         self.buildings.retain(|_, b| b.hp > 0.0);
@@ -1271,6 +1346,7 @@ impl Sim {
             let has_colonizer = self.units.values().any(|u| u.owner == id && self.content.unit(u.kind).colonizer);
             if self.players[i].surrendered || (!has_core && !has_colonizer) {
                 self.players[i].defeated = true;
+                self.players[i].avatar = None;
                 self.units.retain(|_, u| u.owner != id);
                 self.buildings.retain(|_, b| b.owner != id);
             }
@@ -1313,7 +1389,7 @@ impl Sim {
             b.hp = st.hp;
             b.shield = st.shield;
         }
-        let units: Vec<UnitKind> = (0..self.content.units.len() as UnitKind).collect();
+        let units: Vec<UnitKind> = (0..self.content.units.len() as UnitKind).filter(|k| !self.content.unit(*k).avatar).collect();
         for (n, kind) in units.into_iter().enumerate() {
             let az = n as f32 * 0.45 + 2.0;
             let loc = match self.content.unit(kind).domain {
@@ -1381,6 +1457,7 @@ impl Sim {
                 pop_cap: p.pop_cap,
                 defeated: p.defeated,
                 techs: p.done_techs(),
+                avatar: p.avatar,
             })
             .collect();
         let deposits = std::mem::take(&mut self.changed_deposits).into_iter().map(|d| (d, self.deposits[d as usize])).collect();

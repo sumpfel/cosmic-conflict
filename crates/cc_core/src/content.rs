@@ -234,6 +234,10 @@ pub struct UnitDef {
     /// Founds its building on arrival and is used up.
     #[serde(default)]
     pub colonizer: bool,
+    /// The player's own body in first-person mode: never trained, spawned at the base on
+    /// `GameCommand::EnterFirstPerson`, moved by the client, takes no orders.
+    #[serde(default)]
+    pub avatar: bool,
     /// Research needed before it can be trained.
     #[serde(default)]
     pub tech: Vec<String>,
@@ -458,6 +462,9 @@ impl ContentDb {
             if u.colonizer && u.domain != Domain::Space {
                 return Err(format!("unit {}: colonizers must fly", u.id));
             }
+            if u.avatar && (u.domain != Domain::Ground || u.pop != 0 || u.colonizer || !u.builds.is_empty()) {
+                return Err(format!("unit {}: an avatar walks, needs no housing and builds nothing", u.id));
+            }
             if u.sensors.sight <= 0.0 {
                 return Err(format!("unit {}: needs a sight range", u.id));
             }
@@ -551,6 +558,11 @@ impl ContentDb {
         self.unit_ids.get(id).copied()
     }
 
+    /// The unit used as the player's body in first-person mode.
+    pub fn avatar_kind(&self) -> Option<UnitKind> {
+        self.units.iter().position(|u| u.avatar).map(|k| k as UnitKind)
+    }
+
     pub fn building_kind(&self, id: &str) -> Option<BuildingKind> {
         self.building_ids.get(id).copied()
     }
@@ -603,7 +615,8 @@ mod tests {
     #[test]
     fn every_unit_can_be_trained() {
         let db = ContentDb::embedded();
-        for (k, u) in db.units.iter().enumerate() {
+        assert!(db.avatar_kind().is_some(), "first-person mode needs an avatar unit");
+        for (k, u) in db.units.iter().enumerate().filter(|(_, u)| !u.avatar) {
             assert!(db.building_trains.iter().any(|t| t.contains(&(k as UnitKind))), "{} is never trained", u.id);
         }
     }

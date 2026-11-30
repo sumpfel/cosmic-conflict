@@ -32,6 +32,25 @@
         model: "drone",
     ),
     (
+        // The player's own body in first-person mode (`avatar`): never trained, spawned at the
+        // base, walked by the client. `speed` is the sprint speed (walking is 60 % of it).
+        id: "commander",
+        name: "Commander",
+        description: "You, on foot. Enter first person from the HUD; Esc returns to command.",
+        domain: Ground,
+        cost: (),
+        time: 1.0,
+        pop: 0,
+        hp: 120.0,
+        armor_class: Light,
+        speed: 9.0,
+        radius: 0.6,
+        sensors: (sight: 30.0),
+        avatar: true,
+        tags: ["commander"],
+        model: "trooper",
+    ),
+    (
         id: "trooper",
         name: "Trooper",
         description: "Cheap infantry with a gauss rifle.",

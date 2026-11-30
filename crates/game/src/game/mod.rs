@@ -2,6 +2,7 @@
 
 pub mod camera;
 pub mod effects;
+pub mod first_person;
 pub mod input;
 pub mod loading;
 pub mod model_assets;
@@ -25,6 +26,8 @@ impl Plugin for GamePlugin {
             .init_resource::<input::Drag>()
             .init_resource::<input::Hover>()
             .init_resource::<effects::Effects>()
+            .init_resource::<first_person::FirstPerson>()
+            .add_systems(OnExit(AppState::InGame), first_person::reset)
             .add_systems(Startup, (scene::setup_scene, models::init_models, model_assets::start_model_load, effects::init_effects))
             .add_systems(Update, model_assets::finish_model_load)
             .add_systems(OnEnter(AppState::Menu), loading::teardown)
@@ -37,9 +40,10 @@ impl Plugin for GamePlugin {
                 (
                     world::apply_snapshots,
                     world::interpolate,
-                    camera::orbit_camera,
+                    first_person::first_person,
+                    camera::orbit_camera.run_if(first_person::command_view),
                     input::dev_autoplay,
-                    input::handle_input,
+                    input::handle_input.run_if(first_person::command_view),
                     input::draw_overlays,
                     effects::update_effects,
                 )

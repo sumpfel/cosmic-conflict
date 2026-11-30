@@ -397,3 +397,59 @@ fn sensors_for_fog_of_war() {
     let (_, _, upgraded) = sim.sensors_of(radar).unwrap();
     assert!(upgraded.radar > s.radar);
 }
+
+#[test]
+fn first_person_avatar_spawns_moves_and_dies() {
+    let mut sim = new_sim(2);
+    let (planet, start) = home(&sim, 0);
+    let r = sim.system.planets[planet as usize].radius;
+    // Enter: the avatar stands next to the command centre.
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let id = sim.player(0).unwrap().avatar.expect("avatar spawned");
+    let Loc::Ground { planet: p, dir } = sim.units[&id].loc else { panic!("not on the ground") };
+    assert_eq!(p, planet);
+    assert!(sim.system.planets[planet as usize].arc(dir, start) < 12.0, "spawned at the base");
+    assert_eq!(sim.snapshot().players[0].avatar, Some(id));
+    // Entering again does not make a second one; it takes no orders and needs no housing.
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    assert_eq!(sim.player(0).unwrap().avatar, Some(id));
+    sim.command(0, GameCommand::Move { units: vec![id], to: Target::Ground { planet, dir: (-start).to_array() } });
+    assert_eq!(sim.units[&id].order, Order::Idle);
+    run(&mut sim, 0.5);
+    assert_eq!(sim.player(0).unwrap().pop, 4);
+    // A short step is taken as is, a teleport only as far as it could have sprinted.
+    let near = geo::offset(dir, 0.0, 1.0 / r);
+    sim.command(0, GameCommand::AvatarMove { dir: near.to_array() });
+    let Loc::Ground { dir: now, .. } = sim.units[&id].loc else { panic!() };
+    assert!(geo::angle_between(now, near) < 1e-4);
+    sim.command(0, GameCommand::AvatarMove { dir: (-start).to_array() });
+    let Loc::Ground { dir: after, .. } = sim.units[&id].loc else { panic!() };
+    let max = sim.content.unit(sim.units[&id].kind).speed * AVATAR_STEP_SECS + 2.0;
+    assert!(geo::angle_between(now, after) * r <= max + 0.01, "teleported");
+    // Leave: removed. Enter again: a fresh one at the base.
+    sim.command(0, GameCommand::LeaveFirstPerson);
+    assert!(sim.player(0).unwrap().avatar.is_none() && !sim.units.contains_key(&id));
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let id = sim.player(0).unwrap().avatar.unwrap();
+    // Dying sends the player back to command mode.
+    sim.units.get_mut(&id).unwrap().hp = 0.0;
+    sim.step();
+    assert!(sim.player(0).unwrap().avatar.is_none());
+    assert!(sim.take_notices().iter().any(|(p, t)| *p == 0 && t.contains("killed")));
+}
+
+#[test]
+fn enemies_shoot_at_an_avatar() {
+    let mut sim = new_sim(2);
+    let (planet, start) = home(&sim, 0);
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let id = sim.player(0).unwrap().avatar.unwrap();
+    let r = sim.system.planets[planet as usize].radius;
+    // Away from the base, an enemy trooper a few metres further out: the avatar is its only target.
+    sim.units.get_mut(&id).unwrap().loc = Loc::Ground { planet, dir: geo::offset(start, 0.0, 40.0 / r) };
+    let trooper = sim.content.unit_kind("trooper").unwrap();
+    sim.spawn_unit(1, trooper, Loc::Ground { planet, dir: geo::offset(start, 0.0, 46.0 / r) });
+    let hp = sim.units[&id].hp;
+    run(&mut sim, 3.0);
+    assert!(sim.units.get(&id).is_none_or(|u| u.hp < hp), "the avatar is a target");
+}

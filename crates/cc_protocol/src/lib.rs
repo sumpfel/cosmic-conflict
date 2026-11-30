@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const DEFAULT_PORT: u16 = 47900;
 pub const TICK_RATE: u32 = 20;
 pub const TICK_DT: f32 = 1.0 / TICK_RATE as f32;
@@ -100,6 +100,14 @@ pub enum GameCommand {
     /// Removes the last queued research project of a lab (refunded).
     CancelResearch { building: EntityId },
     Surrender,
+    /// First person: spawns the player's avatar next to an own command centre / outpost
+    /// (preferably on `planet`, else at home). Its id arrives in `PlayerSnap::avatar`.
+    EnterFirstPerson { planet: u16 },
+    /// Back to command mode: the avatar is removed.
+    LeaveFirstPerson,
+    /// Where the avatar stands now (unit direction from its planet's centre). The client moves
+    /// it; the server only accepts steps it could have walked.
+    AvatarMove { dir: [f32; 3] },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -166,6 +174,8 @@ pub struct PlayerSnap {
     pub defeated: bool,
     /// Finished research.
     pub techs: Vec<TechKind>,
+    /// The player's avatar while in first person (`None` again when it died or left).
+    pub avatar: Option<EntityId>,
 }
 
 /// A weapon fired (for visual effects).
@@ -216,5 +226,8 @@ mod tests {
         let m = ClientMsg::Command(GameCommand::Research { building: 7, tech: 12 });
         let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
         assert!(matches!(back, ClientMsg::Command(GameCommand::Research { building: 7, tech: 12 })));
+        let m = ClientMsg::Command(GameCommand::AvatarMove { dir: [0.0, 0.6, 0.8] });
+        let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
+        assert!(matches!(back, ClientMsg::Command(GameCommand::AvatarMove { dir }) if dir == [0.0, 0.6, 0.8]));
     }
 }
