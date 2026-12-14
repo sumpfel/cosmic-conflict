@@ -66,7 +66,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var ao = 1.0;
 
     // ------------------------------------------------------------ land
-    if (quality >= 2u) {
+    if (quality >= 2u && pp.shape.w < 1.5) {
         // Exaggerate the terrain's own slopes in the shading: the relief is only a few metres on
         // a 60 m globe and reads flat otherwise.
         n = normalize(up + (ng - up) * 2.2);
@@ -96,7 +96,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
         // Glowing fissures on volcanic land: thin, branching (domain-warped contour lines of
         // two noise octaves), uneven in heat, with a dark cooled rim; lowlands only.
-        if (pp.shape.w > 0.5) {
+        if (pp.shape.w > 0.5 && pp.shape.w < 1.5) {
             let q = lp * 0.07 + seed;
             let warp = vec3<f32>(gnoise(q * 1.7 + vec3<f32>(4.0, 0.0, 0.0)), gnoise(q * 1.7 + vec3<f32>(0.0, 7.0, 0.0)), 0.0);
             let field = gnoise(q + warp * 0.6) + 0.35 * gnoise(q * 3.1 - warp);
@@ -110,6 +110,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             emissive += vec3<f32>(3.0, 0.62, 0.07) * crack * low * heat * pulse * land;
             albedo *= 1.0 - 0.55 * rim * low;
         }
+    }
+
+    // ------------------------------------------------------------ giants
+    // The cloud deck of a gas / ice giant: the bands drift at speeds that change with the
+    // latitude, and fine turbulence curls along them.
+    if (pp.shape.w > 1.5 && quality >= 2u) {
+        let d = lp / radius;
+        let drift = time * 0.006 * (1.0 + 1.5 * sin(d.y * 23.0));
+        let cs = cos(drift);
+        let sn = sin(drift);
+        let q = vec3<f32>(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs);
+        let swirl = fbm(q * 6.0 + seed, 4);
+        let fine = gnoise(vec3<f32>(d.y * 150.0 + swirl * 8.0, q.x * 5.0, q.z * 5.0));
+        albedo *= 0.9 + 0.25 * swirl + 0.07 * fine;
+        rough = 1.0;
     }
 
     // ------------------------------------------------------------ seas

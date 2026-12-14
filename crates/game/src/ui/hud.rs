@@ -631,7 +631,7 @@ pub fn hud_ui(
                     if p.home.is_some() {
                         text = text.strong();
                     }
-                    if ui.selectable_label(focused, text).on_hover_text(format!("{} · radius {:.0} m", p.biome.label(), p.radius)).clicked()
+                    if ui.selectable_label(focused, text).on_hover_text(crate::ui::preview::planet_info(p)).clicked()
                         && let Some(o) = orbit.as_mut()
                     {
                         o.focus_planet(&world.system, p.id);

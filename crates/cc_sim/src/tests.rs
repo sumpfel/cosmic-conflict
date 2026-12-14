@@ -508,3 +508,26 @@ fn personal_ship_boards_flies_lands_and_is_lost() {
     let new_ship = sim.player(0).unwrap().ship.expect("replaced");
     assert_ne!(new_ship, ship);
 }
+#[test]
+fn a_habitat_on_a_gas_giant_houses_fewer_than_at_home() {
+    let (settings, sys, giant) = (0..50)
+        .find_map(|seed| {
+            let settings = MatchSettings { seed, size: cc_core::settings::SystemSize::Huge, ..Default::default() };
+            let sys = system::generate(&settings, 1);
+            let giant = sys.planets.iter().find(|p| p.biome == system::Biome::GasGiant)?.id;
+            Some((settings, Arc::new(sys), giant))
+        })
+        .expect("a seed with a gas giant");
+    let content = Arc::new(ContentDb::embedded());
+    let mut sim = Sim::new(content, sys, &settings, &[PlayerInit::new(0, 0)]);
+    let habitat = sim.content.building_kind("habitat").unwrap();
+    let (home, start) = home(&sim, 0);
+    let cap = sim.player(0).unwrap().pop_cap;
+    for (planet, dir) in [(home, geo::offset(start, 1.0, 0.3)), (giant, Vec3::Y)] {
+        let id = sim.spawn_building(0, habitat, planet, dir, None);
+        sim.buildings.get_mut(&id).unwrap().progress = 1.0;
+    }
+    sim.update_population();
+    // 10 at home (Terran), 10 × 0.3 = 3 on the gas giant.
+    assert_eq!(sim.player(0).unwrap().pop_cap, cap + 10 + 3);
+}

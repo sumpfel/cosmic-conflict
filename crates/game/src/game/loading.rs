@@ -12,7 +12,7 @@ use super::camera::OrbitCam;
 use super::input::{Placement, Selection};
 use super::models::Models;
 use super::planet_mesh::planet_mesh;
-use super::planet_render::{PlanetAssets, spawn_planet_visual};
+use super::planet_render::{PlanetAssets, spawn_planet_visual, spawn_rings};
 use super::world::{ClientWorld, DepositVisual, WorldEntity};
 use crate::net::{MatchRes, Net};
 use crate::settings::Settings;
@@ -53,6 +53,8 @@ pub fn poll_loading(
     models: Res<Models>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut planet_assets: PlanetAssets,
+    mut images: ResMut<Assets<Image>>,
+    mut ring_materials: ResMut<Assets<StandardMaterial>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let Some(mut task) = task else { return };
@@ -67,6 +69,7 @@ pub fn poll_loading(
             let handle = meshes.add(mesh);
             let e = spawn_planet_visual(&mut commands, &mut planet_assets, models.sphere.clone(), p, handle, PlanetVisual);
             commands.entity(e).insert(WorldEntity);
+            spawn_rings(&mut commands, &mut meshes, &mut images, &mut ring_materials, p, e);
         }
         let mut deposit_entities = Vec::with_capacity(sys.deposits.len());
         for d in &sys.deposits {

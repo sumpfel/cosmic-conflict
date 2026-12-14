@@ -230,6 +230,9 @@ fn biome_look(b: Biome) -> BiomeLook {
         Biome::Volcanic => l(0.85, 1.8, [0.11, 0.09, 0.085], [0.30, 0.27, 0.25], 0.34),
         Biome::Barren => l(0.0, 0.0, [0.36, 0.35, 0.33], [0.0; 3], 0.0),
         Biome::Toxic => l(1.25, 1.2, [0.28, 0.23, 0.27], [0.74, 0.80, 0.42], 0.46),
+        // The giants are all cloud already: thick haze, no separate cloud layer.
+        Biome::GasGiant => l(1.3, 1.0, [0.5, 0.4, 0.3], [0.0; 3], 0.0),
+        Biome::IceGiant => l(1.2, 0.6, [0.3, 0.45, 0.7], [0.0; 3], 0.0),
     }
 }
 
@@ -244,9 +247,14 @@ pub fn base_params(p: &Planet) -> PlanetParams {
         Biome::Ice => 2.0,
         Biome::Volcanic => 3.0,
         Biome::Toxic => 4.0,
-        Biome::Desert | Biome::Barren => 0.0,
+        Biome::Desert | Biome::Barren | Biome::GasGiant | Biome::IceGiant => 0.0,
     };
-    let lava_cracks = if p.biome == Biome::Volcanic { 1.0 } else { 0.0 };
+    // 1 = glowing lava cracks, 2 = drifting cloud bands of a giant.
+    let lava_cracks = match p.biome {
+        Biome::Volcanic => 1.0,
+        b if b.is_giant() => 2.0,
+        _ => 0.0,
+    };
     let ground_top = p.radius + p.relief;
     let air_top = ground_top + p.radius * 0.12;
     let seed = (p.seed % 997) as f32 * 0.731;
@@ -263,6 +271,98 @@ pub fn base_params(p: &Planet) -> PlanetParams {
         cloud2: Vec4::new(ground_top + p.radius * 0.035, 1.0, 0.55, 0.006),
         quality: Vec4::new(3.0, 12.0, 4.0, 5.0),
     }
+}
+
+/// Inner and outer radius of a ring system, in planet radii.
+const RINGS: (f32, f32) = (1.35, 2.3);
+
+/// A flat annulus in the XZ plane; UV x runs from the inner (0) to the outer edge (1).
+fn ring_mesh(inner: f32, outer: f32) -> Mesh {
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let n = 192u32;
+    let (mut pos, mut uv, mut idx) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..=n {
+        let (s, c) = (i as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
+        for (k, r) in [(0.0, inner), (1.0, outer)] {
+            pos.push([c * r, 0.0, s * r]);
+            uv.push([k, 0.5]);
+        }
+        if i < n {
+            let b = i * 2;
+            idx.extend([b, b + 1, b + 2, b + 1, b + 3, b + 2]);
+        }
+    }
+    let normals = vec![[0.0, 1.0, 0.0]; pos.len()];
+    Mesh::new(PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// The ring's radial profile (256 × 1): many thin ringlets, a dark division, soft edges.
+fn ring_image(p: &Planet) -> Image {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    use cc_core::rng::{Noise, smoothstep};
+    let n = Noise::new(p.seed ^ 0x7105);
+    let tint = if p.biome == Biome::IceGiant { [0.70, 0.76, 0.84] } else { [0.86, 0.76, 0.60] };
+    let gap = 0.55 + 0.15 * n.get(0.5, 9.0, 3.0);
+    let mut data = Vec::with_capacity(256 * 4);
+    for i in 0..256 {
+        let x = i as f32 / 255.0;
+        let bands = 0.55 + 0.45 * n.fbm(x * 14.0, 0.3, 0.7, 4);
+        let ringlets = 0.75 + 0.25 * (x * 160.0 + n.get(x * 9.0, 4.0, 1.0) * 6.0).sin();
+        let division = smoothstep(0.0, 0.035, (x - gap).abs());
+        let edges = smoothstep(0.0, 0.08, x) * smoothstep(1.0, 0.8, x);
+        let alpha = (bands * ringlets * division * edges * 0.9).clamp(0.0, 1.0);
+        let shade = 0.8 + 0.3 * n.get(x * 40.0, 1.0, 2.0);
+        data.extend(tint.map(|c| ((c * shade).clamp(0.0, 1.0) * 255.0) as u8));
+        data.push((alpha * 255.0) as u8);
+    }
+    Image::new(
+        Extent3d { width: 256, height: 1, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// Adds Saturn-like rings around a planet with `rings` (a tilted, translucent annulus, child of
+/// the globe). Cosmetic: ships and the camera fly through them.
+pub fn spawn_rings(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>,
+    materials: &mut Assets<StandardMaterial>,
+    p: &Planet,
+    globe: Entity,
+) {
+    if !p.rings {
+        return;
+    }
+    let material = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.75, 0.75, 0.75),
+        base_color_texture: Some(images.add(ring_image(p))),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    let tilt = 0.15 + (p.seed % 1000) as f32 / 1000.0 * 0.4;
+    let axis_angle = (p.seed / 1000 % 628) as f32 / 100.0;
+    let axis = Vec3::new(axis_angle.cos(), 0.0, axis_angle.sin());
+    let ring = commands
+        .spawn((
+            Mesh3d(meshes.add(ring_mesh(p.radius * RINGS.0, p.radius * RINGS.1))),
+            MeshMaterial3d(material),
+            Transform::from_rotation(Quat::from_axis_angle(axis, tilt)),
+            NotShadowCaster,
+            NotShadowReceiver,
+        ))
+        .id();
+    commands.entity(globe).add_child(ring);
 }
 
 /// Material handles needed to spawn planets.
@@ -547,6 +647,7 @@ mod tests {
             home: None,
             start_dir: Vec3::Y,
             relief: 2.4,
+            rings: false,
         }
     }
 

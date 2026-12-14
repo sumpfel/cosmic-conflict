@@ -16,9 +16,25 @@
   sector and copied into every sector, so all players get the same neighbourhood.
 - Generated deterministically from the match seed on the server and every client
   (`cc_core::system`); the clients report a hash after loading.
-- Sizes: Small / Medium / Large / Huge = 1 / 2 / 3 / 4 neutral planets per player.
-- Biomes (look only, for now): Terran, Jungle, Desert, Ice, Volcanic, Barren, Toxic. Seas (water,
-  ice, lava, acid) are flat and walkable.
+- Sizes: Small / Medium / Large / Huge = 1–2 / 2–3 / 3–5 / 4–6 neutral planets per player; the
+  seed picks the count. Every home is Terran, in the habitable zone.
+- A neutral's type follows its distance from the sun (t = distance / home ring): Volcanic or
+  Barren (t < 0.7), Desert or Toxic (< 0.9), Terran, Jungle or Desert (< 1.2), Ice or Barren
+  (< 1.5), then gas and ice giants (radius 80–115 m, 55 % with rings; Ice / Barren 10 %).
+  Seas (water, ice, lava, acid) are flat and walkable; a giant's ground is a floating cloud deck.
+- Every type has pros and cons (`Biome::traits`, applied by the simulation):
+
+  | Type | Housing | Extractors | Building | Ground units | Deposits |
+  |---|---|---|---|---|---|
+  | Terran | 100 % | 100 % | 100 % | 100 % | balanced |
+  | Jungle | 100 % | 90 % | 80 % | 80 % | more gas |
+  | Desert | 70 % | 115 % | 115 % | 110 % | crystal |
+  | Toxic | 50 % | 120 % | 90 % | 90 % | gas |
+  | Volcanic | 40 % | 140 % | 75 % | 90 % | metal, crystal |
+  | Barren | 60 % | 100 % | 125 % | 120 % | metal |
+  | Ice | 60 % | 85 % | 85 % | 85 % | crystal |
+  | Gas giant | 30 % | 150 % | 70 % | 70 % | gas only |
+  | Ice giant | 30 % | 130 % | 70 % | 70 % | gas, crystal |
 
 ## 2. Resources
 

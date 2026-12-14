@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 pub const DEFAULT_PORT: u16 = 47900;
 /// UDP port on which servers answer LAN discovery queries ([`discovery`]).
 pub const DISCOVERY_PORT: u16 = 47901;

@@ -217,6 +217,23 @@ _Last updated: 2026-11-30 (first-person mode, personal ship, session 3 — merge
   it arrives, `Bot::view` must use the player's visibility); bots do not use probes, surveyors or
   infiltrator raids yet; teams / alliances (FFA only); a spectator mode to watch bots.
 
+## Session 4 (2026-12-14) — random solar systems with planet types by distance
+
+- **Random planet count**: Small 1–2, Medium 2–3, Large 3–5, Huge 4–6 neutrals per player (still
+  symmetric). They are spread in distance bands from close to the sun out to twice the home ring.
+- **Type follows the orbit** (`Biome::for_distance`): lava / rock worlds near the sun, desert and
+  toxic, temperate, ice, then **gas giants** and **ice giants** (bigger than homes, banded clouds
+  with a storm, drifting bands in `planet.wesl`, `shape.w = 2`), some with **rings**
+  (`planet_render::spawn_rings`, a tilted translucent annulus, cosmetic). Homes are all Terran.
+- **Pros and cons** (`Biome::traits`, table in GAME_DESIGN.md §1): housing, extractor speed,
+  construction speed, ground unit speed and the deposit mix per type; the simulation applies
+  them. Terran is the baseline, so home balance is unchanged. Tooltips (lobby map, planet list)
+  show the pros and cons. `PROTOCOL_VERSION` 6 (same seed, different system).
+- Tests: `planet_types_follow_the_distance_from_the_sun` (core),
+  `a_habitat_on_a_gas_giant_houses_fewer_than_at_home` (sim).
+- Ideas: bots could weigh planet traits when picking colonies; a hazard on lava worlds (units
+  standing in lava take damage); moons around giants.
+
 ## Roadmap
 
 1. ~~**Computer opponents**~~ (session 3); teams and alliances, spectators.
