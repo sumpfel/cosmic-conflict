@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-12-14 (session 3c: interface in the website's style)._
+_Last updated: 2026-12-14 (session 3d: website with real content and screenshots)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -274,6 +274,32 @@ _Last updated: 2026-12-14 (session 3c: interface in the website's style)._
 - Tests: 73 (+ the Archivo font is variable, every font family of the theme is bound).
 - Ideas: the website's hatch pattern for empty states, a minimap in the same figure style, an
   Esc / F10 shortcut for the in-game menu, scaling the HUD panels down on narrow windows.
+
+### Session 3d (2026-12-14) — website: real content, game screenshots, no external servers
+
+- **Content**: all 9 pages of `website/` now carry real German text instead of placeholders, taken
+  from GAME_DESIGN / STATUS / README: features, build-from-source download, controls and FAQ,
+  concept and comparison, development figures / roadmap / devlog, combat numbers from
+  `data/combat.ron`, hosting (ports 47900 TCP / 47901 UDP, `cc-server` options, troubleshooting),
+  community and credits. Links point at the GitHub repo and its issues. Team names / photos,
+  Impressum and Datenschutz are still open (marked in `website/README.md`).
+- **Images**: 63 of 71 image slots are screenshots from the game (with the screenshot hook) or
+  diagrams (crate architecture, network); `website/tools/make_images.py` crops / resizes them and
+  documents the recipe for each shot. Only the team photos (and the optional logo) are missing.
+- **Bug fix**: no slot image showed up in Chrome — `main.js` set `--bg-img: url("img/…")`, and a
+  relative `url()` in a custom property resolves against the stylesheet (`css/img/…`). It now uses
+  the absolute `img.src`.
+- **Self-hosted**: fonts (`website/fonts`, WOFF2 subsets), Bootstrap, Bootstrap Icons (subset to
+  the 15 icons used) and three.js (`website/vendor`, with licences) — no Google Fonts / CDN
+  requests (privacy) and the site works offline, e.g. for a presentation.
+- Lightbox for galleries and `data-zoomable` images (arrows, Esc, keyboard); the hero 3D model no
+  longer covers the title.
+- **Dev helpers** for screenshots: `CC_NO_HUD=1` hides the HUD and labels; `CC_SHOWCASE=battle`
+  with a bot lands the bot's whole army next to my base (`Sim::dev_raid`) so a fight starts at once.
+- Finding (not fixed): with a second player the home planet renders ~40 % darker than alone
+  (units / buildings look unlit; clouds are not the cause). The ring radius grows with the player
+  count (520 + 110 · players), so the sun's light / eye adaptation may be tuned for one distance —
+  worth a look before 8-player matches.
 
 ## Roadmap
 

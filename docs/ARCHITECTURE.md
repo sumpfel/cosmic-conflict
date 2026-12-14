@@ -247,8 +247,10 @@ CC_SYSTEM_VIEW=1 CC_CAM_DIST=1500                  # start in system view / at t
 CC_CAM_TILT=72 CC_CAM_HEADING=35                   # planet view tilt / heading in degrees (0 = top view)
 CC_SHOWCASE=1                                      # server: all research + one of every unit / building at the start
 CC_SHOWCASE=research CC_SELECT=research_lab        # only tier 1 researched, research tree open, lab selected
+CC_SHOWCASE=battle CC_BOTS=1                       # ... showcase + the 2nd player's army lands next to my base (fight at once)
 CC_SELECT=radar_station                            # select my first unit / building of that id (rings, stats)
 CC_SCREENSHOT=/tmp/x.png CC_SCREENSHOT_AFTER=10    # screenshot and quit
+CC_NO_HUD=1                                        # hide the in-game HUD and planet labels (clean screenshots)
 CC_WINDOW_SCALE=1 CC_MUTE=1 XDG_CONFIG_HOME=/tmp/cfg   # cheap, silent test runs with their own settings
 CC_GRAPHICS=low|medium|high|ultra                  # graphics preset for this run (overrides settings.ron)
 CC_SETTINGS=1                                      # open the settings window at start

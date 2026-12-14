@@ -16,14 +16,13 @@
   <!-- Favicon: Platzhalter-Planet. Eigenes Icon: <link rel="icon" href="img/shared/favicon.png"> -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='17' fill='%23ebe7df'/%3E%3Cellipse cx='32' cy='32' rx='29' ry='8' fill='none' stroke='%23fa8c28' stroke-width='3' transform='rotate(-22 32 32)'/%3E%3C/svg%3E">
 
-  <!-- Schriften: Archivo (Text + Überschriften, variable Breite) und IBM Plex Mono (Daten) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <!-- Alles kommt vom eigenen Server: keine Google Fonts, kein CDN (Datenschutz, läuft auch offline).
+       Schriften Archivo + IBM Plex Mono liegen in fonts/ und werden in css/style.css eingebunden. -->
+  <link rel="preload" href="fonts/Archivo.woff2" as="font" type="font/woff2" crossorigin>
 
   <!-- Bootstrap 5.3 (Raster, Navigation) + Bootstrap Icons (nur Plattform-/Social-Logos) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap-icons/bootstrap-icons.subset.css">
 
   <!-- Eigenes Stylesheet (immer als Letztes) -->
   <link rel="stylesheet" href="css/style.css">
@@ -79,7 +78,7 @@
       <div class="phead-copy">
         <nav class="crumbs" aria-label="Brotkrümelnavigation"><a href="index.html">Start</a><span>/</span><span aria-current="page">Team</span></nav>
         <h1>Team</h1>
-        <p class="lead">Kurzer Einleitungstext zum Team.</p>
+        <p class="lead">Cosmic Conflict ist ein Schulprojekt im Fach SYP, Schuljahr 2026/27 – geplant, programmiert und gestaltet von einem kleinen Team.</p>
       </div>
       <div class="model-view" data-model="repair_bot" data-spin="0.3"></div>
     </div>
@@ -98,8 +97,8 @@
     </div>
     <div class="split">
       <div>
-        <p class="lead">Ein Absatz über das Team.</p>
-        <div class="prose mt-3"><p>Weiterer Absatz: Wie arbeitet ihr zusammen?</p></div>
+        <p class="lead">Ein Team, ein Spiel: Aus der Idee „jeder auf seinem eigenen Planeten“ ist in wenigen Wochen ein spielbares Echtzeit-Strategiespiel mit Bots, Mehrspieler und 40 3D-Modellen geworden.</p>
+        <div class="prose mt-3"><p>Gearbeitet wird mit Git und Scrum: Jedes größere Feature – Chat, Ego-Perspektive, das eigene Schiff, der Nebel des Krieges – hat ein Ticket, einen eigenen Branch und jemanden, der sich darum kümmert. 73 automatische Tests sorgen dafür, dass beim Zusammenführen nichts kaputtgeht.</p></div>
       </div>
       <figure class="fig">
         <div class="media r-video bg-slot" data-bg="img/team/gruppe.jpg" role="img" aria-label="Gruppenfoto des Teams"></div>
@@ -174,15 +173,15 @@
     <div class="split">
       <figure class="fig">
         <div class="media r-43 bg-slot" data-bg="img/team/projekt.jpg" role="img" aria-label="Das Projekt"></div>
-        <figcaption><b>Abb. 02</b>Bildunterschrift</figcaption>
+        <figcaption><b>Abb. 02</b>Der Heimatplanet im Hauptmenü des Spiels</figcaption>
       </figure>
       <div>
-        <div class="prose"><p>Ein Absatz zum Hintergrund des Projekts.</p></div>
+        <div class="prose"><p>Die Aufgabe: ein Mehrspieler-Strategiespiel im All, in dem jeder Spieler auf seinem eigenen Planeten startet und der ganze Globus Rohstoffe trägt. Das Netzwerk- und Server-Grundgerüst stammt aus einem früheren Strategiespiel-Projekt (MMM) und wurde für Cosmic Conflict weiterentwickelt.</p></div>
         <dl class="spec mt-4">
           <div><dt>Schule</dt><dd>–</dd></div>
           <div><dt>Klasse</dt><dd>–</dd></div>
           <div><dt>Fach</dt><dd>SYP</dd></div>
-          <div><dt>Zeitraum</dt><dd>–</dd></div>
+          <div><dt>Zeitraum</dt><dd>Schuljahr 2026/27 · seit 09.11.2026</dd></div>
           <div><dt>Betreuung</dt><dd>–</dd></div>
         </dl>
       </div>
@@ -203,7 +202,10 @@
     <ul class="rows">
       <li><a class="row-link" href="https://polyhaven.com"><span class="num">04.1</span><div><h3>Poly Haven &amp; ambientCG</h3><p>CC0-Texturen der 3D-Modelle (Details in assets/3d/textures/CREDITS.md)</p></div><span class="go"></span></a></li>
       <li><a class="row-link" href="https://threejs.org"><span class="num">04.2</span><div><h3>three.js</h3><p>Zeigt die Modelle auf dieser Website</p></div><span class="go"></span></a></li>
-      <li><a class="row-link" href="#"><span class="num">04.3</span><div><h3>Name / Projekt</h3><p>Wofür ihr dankt.</p></div><span class="go"></span></a></li>
+      <li><a class="row-link" href="https://bevyengine.org"><span class="num">04.3</span><div><h3>Bevy &amp; egui</h3><p>Engine und Oberfläche des Spiels</p></div><span class="go"></span></a></li>
+      <li><a class="row-link" href="https://www.blender.org"><span class="num">04.4</span><div><h3>Blender</h3><p>Erzeugt alle 3D-Modelle per Python-Skript</p></div><span class="go"></span></a></li>
+      <li><a class="row-link" href="https://github.com/Omnibus-Type/Archivo"><span class="num">04.5</span><div><h3>Archivo &amp; IBM Plex Mono</h3><p>Die Schriften von Spiel und Website (SIL Open Font License 1.1)</p></div><span class="go"></span></a></li>
+      <li><a class="row-link" href="https://getbootstrap.com"><span class="num">04.6</span><div><h3>Bootstrap</h3><p>Raster und Navigation dieser Website</p></div><span class="go"></span></a></li>
     </ul>
   </div>
 </section>
@@ -215,9 +217,9 @@
 <section class="band bg-slot shade-left" data-bg="img/team/mitmachen.jpg">
   <div class="container">
     <h2 class="sec-title mb-3">Lust, mitzuhelfen?</h2>
-    <p class="lead dim mb-4">Ein Satz, wie man beim Projekt mithelfen kann.</p>
+    <p class="lead dim mb-4">Ideen, Fehlerberichte und Pull Requests sind willkommen – alles läuft über GitHub.</p>
     <div class="d-flex flex-wrap gap-2">
-      <a class="btn btn-signal arrow" href="#">Kontakt aufnehmen</a>
+      <a class="btn btn-signal arrow" href="https://github.com/sumpfel/cosmic-conflict/issues">Kontakt aufnehmen</a>
       <a class="btn btn-line" href="community.html">Zur Community</a>
     </div>
   </div>
@@ -231,7 +233,7 @@
   <div class="container">
     <div class="row g-4">
       <div class="col-lg-5">
-        <p class="dim mb-0" style="max-width: 24em">Ein Satz über das Spiel – zum Beispiel euer Slogan.</p>
+        <p class="dim mb-0" style="max-width: 24em">Echtzeit-Strategie im All: Jeder startet auf seinem eigenen Planeten. Ein Schulprojekt, gebaut mit Rust und Bevy.</p>
       </div>
       <div class="col-6 col-md-3 col-lg-2 offset-lg-1">
         <h2 class="footer-title">Spiel</h2>
@@ -250,34 +252,34 @@
         <ul class="footer-links">
           <li><a href="community.html">Community</a></li>
           <li><a href="team.html">Team</a></li>
-          <li><a href="#">Kontakt</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Kontakt</a></li>
         </ul>
       </div>
       <div class="col-6 col-md-3 col-lg-2">
         <h2 class="footer-title">Kanäle</h2>
         <ul class="footer-links">
-          <li><a href="#">Discord</a></li>
-          <li><a href="#">GitHub</a></li>
-          <li><a href="#">YouTube</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict">GitHub</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Issues</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md">Devlog</a></li>
         </ul>
       </div>
     </div>
     <svg class="wordmark" viewBox="0 0 1000 96" aria-hidden="true" focusable="false"><text x="0" y="92" textLength="1000" lengthAdjust="spacingAndGlyphs">COSMIC CONFLICT</text></svg>
     <div class="footer-bottom">
-      <span>&copy; <span data-year>2026</span> Cosmic Conflict · [Team / Schule]</span>
+      <span>&copy; <span data-year>2026</span> Cosmic Conflict · Schulprojekt SYP · GPL-3.0</span>
       <span>3D-Modelle aus dem Spiel, in Echtzeit gerendert</span>
       <span><a href="#">Impressum</a> · <a href="#">Datenschutz</a></span>
     </div>
   </div>
 </footer>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
 <script src="js/main.js"></script>
 <!-- 3D-Modelle (three.js) -->
 <script type="importmap">
   { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      "three": "./vendor/three/three.module.min.js",
+      "three/addons/": "./vendor/three/addons/"
   } }
 </script>
 <script type="module" src="js/showroom.js"></script>

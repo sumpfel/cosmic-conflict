@@ -26,7 +26,13 @@ impl Plugin for UiPlugin {
             .add_systems(EguiPrimaryContextPass, menu::loading_ui.run_if(in_state(AppState::Loading)).run_if(style_ready).after(setup_style))
             .add_systems(
                 EguiPrimaryContextPass,
-                (hud::planet_labels, hud::hud_ui).chain().run_if(in_state(AppState::InGame)).run_if(style_ready).after(setup_style),
+                (hud::planet_labels, hud::hud_ui)
+                    .chain()
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(style_ready)
+                    // Dev helper: `CC_NO_HUD=1` hides the HUD and labels (clean screenshots).
+                    .run_if(|| std::env::var_os("CC_NO_HUD").is_none())
+                    .after(setup_style),
             )
             // Last, so the window is drawn over the menu and the HUD.
             .add_systems(
