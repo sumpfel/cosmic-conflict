@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-11-30 (first-person mode, personal ship, session 3 — merged)._
+_Last updated: 2026-12-14 (session 3d: website; merged with session 4: random solar systems, intro, benchmark)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -217,6 +217,96 @@ _Last updated: 2026-11-30 (first-person mode, personal ship, session 3 — merge
   it arrives, `Bot::view` must use the player's visibility); bots do not use probes, surveyors or
   infiltrator raids yet; teams / alliances (FFA only); a spectator mode to watch bots.
 
+### Session 3b (2026-12-01) — free camera, planets by click, hidden ownership, sky, brightness
+
+- **Free camera** (C or the new top-bar button) is no longer tied to a planet: right or middle
+  drag looks around (cursor held meanwhile), out in space it turns freely (even over the top);
+  only close to a planet does the horizon level to it. Flying accelerates and glides; Ctrl is
+  slow, Shift fast. In the free camera a right **click** still gives orders (on release, when
+  the mouse hardly moved).
+- **Click a planet to go there**: in the system view, the free camera, or on another planet
+  seen from the planet view, a left click on a globe (or within 22 px of a far one, or on its
+  label) flies to its planet view (`OrbitCam::go_to_planet`); the planet under the cursor gets a
+  breathing ring and "biome · click to go". Top bar: Free camera (C), System (Space), Home (H).
+- **Ownership is hidden information**: the planet list (with everyone's colour dots) is gone;
+  planet labels show only your own presence (your colour). Bugfix: labels and the box
+  selection were drawn off by the UI zoom factor (since the scalable UI of session 3).
+- **Sky** (`game/sky.rs`, `sky.wesl`): replaces the 9000 star quads — a Milky Way band with a
+  warm core, star clouds and dark dust lanes, magenta / teal emission nebulae, distant spiral
+  galaxies, three layers of anti-aliased, coloured, slightly twinkling stars (denser along the
+  galaxy). The noise part is baked once into a cube map on 6 threads (~0.5 s at start-up); per
+  pixel only stars remain (a first per-pixel version cost 5.5 ms/frame; baked: unmeasurable).
+- **Planets no longer get darker when zooming in.** Measured causes: the bright clouds fade
+  out near the ground while their shadows stayed, the near view looked through tens of metres
+  of the densest air (teal haze), and twilight / night ground is dark. Fixes: cloud shadows fade
+  with the clouds; view rays see thinner air close to the ground (`PlanetParams::view`); **eye
+  adaptation** opens the exposure up to 2 stops when close to dim ground (`adapt_exposure`).
+- Dev helpers: `CC_CAM_DIR=sun|night|x,y,z` (planet view pivot), `CC_FREE_CAM=x,y,z` +
+  `CC_FREE_POS=x,y,z` (start in the free camera).
+- Tests: 71 (+ half floats, cube map faces / seams, galaxy brightness, exposure boost, click
+  to go from free / system view, free rotation in space vs. levelling near planets).
+- Not done / ideas: enemy units and buildings are still visible everywhere (fog of war is the
+  teammate's roadmap item 3 — until then ownership can be seen by flying there and looking);
+  a lens flare / sun glare; a minimap that respects fog of war; cursor icon over planets.
+
+### Session 3c (2026-12-14) — interface in the website's style
+
+- The whole egui interface now looks like the project website (`website/css/style.css`, "technical
+  data sheet"): near-black ink panels, warm paper text, hairlines instead of shadows, square
+  corners, monospace capitals for labels and numbers, and one signal orange (player colour 7) for
+  actions, the current choice and highlighted paths. The old cyan accent and rounded boxes are gone.
+- **Fonts** as on the website, embedded: Archivo (one variable font used as regular, semibold,
+  bold and the wide ExtraBold display cut for titles) and IBM Plex Mono — both SIL OFL 1.1, licence
+  texts and `CREDITS.md` in `crates/game/assets/fonts`.
+- `ui/theme.rs` holds the tokens and the shared widgets (see ARCHITECTURE.md).
+- **Menus**: navigation bar with logo, crumbs and version on every screen; main menu with the big
+  two-line title over the globe (left shade), numbered menu rows with arrows, a bottom readout with
+  name, square colour swatches and key caps; setup / join / lobby pages with a page head, numbered
+  sections, segmented choices with a die each, tags for state (you, host, ready, open, full), the
+  orange "Start" call to action at the bottom right; loading screen with a sweeping progress line.
+- **HUD**: the top bar is a readout (stock, income, population) with nav links (Commander,
+  Research, Menu) underlined when active; camera buttons and the current location moved into a
+  strip under the bar; notices moved to the right edge (they overlapped the selection panel);
+  the selection panel has crop marks, hull / shield bars, a stats table and build / train /
+  research **tiles** that carry their price; the research tree has square nodes (researched green,
+  running / queued orange, available, locked) and numbered lanes; first-person and ship panels,
+  box selection, planet labels, in-game menu and end screen restyled to match.
+- Tests: 73 (+ the Archivo font is variable, every font family of the theme is bound).
+- Ideas: the website's hatch pattern for empty states, a minimap in the same figure style, an
+  Esc / F10 shortcut for the in-game menu, scaling the HUD panels down on narrow windows.
+
+### Session 3d (2026-12-14) — website: real content, game screenshots, no external servers
+
+- **Content**: all 9 pages of `website/` now carry real German text instead of placeholders, taken
+  from GAME_DESIGN / STATUS / README: features, build-from-source download, controls and FAQ,
+  concept and comparison, development figures / roadmap / devlog, combat numbers from
+  `data/combat.ron`, hosting (ports 47900 TCP / 47901 UDP, `cc-server` options, troubleshooting),
+  community and credits. Links point at the GitHub repo and its issues. Team names / photos,
+  Impressum and Datenschutz are still open (marked in `website/README.md`).
+- **Images**: 64 of 72 image slots are screenshots from the game (with the screenshot hook) or
+  diagrams (crate architecture, network); `website/tools/make_images.py` crops / resizes them and
+  documents the recipe for each shot. Only the team photos (and the optional logo) are missing.
+- **Bug fix**: no slot image showed up in Chrome — `main.js` set `--bg-img: url("img/…")`, and a
+  relative `url()` in a custom property resolves against the stylesheet (`css/img/…`). It now uses
+  the absolute `img.src`.
+- **Self-hosted**: fonts (`website/fonts`, WOFF2 subsets), Bootstrap, Bootstrap Icons (subset to
+  the 15 icons used) and three.js (`website/vendor`, with licences) — no Google Fonts / CDN
+  requests (privacy) and the site works offline, e.g. for a presentation.
+- Lightbox for galleries and `data-zoomable` images (arrows, Esc, keyboard); the hero 3D model no
+  longer covers the title.
+- **Dev helpers** for screenshots: `CC_NO_HUD=1` hides the HUD and labels; `CC_SHOWCASE=battle`
+  with a bot lands the bot's whole army next to my base (`Sim::dev_raid`) so a fight starts at once.
+- Finding (not fixed): with a second player the home planet renders ~40 % darker than alone
+  (units / buildings look unlit; clouds are not the cause). The ring radius grows with the player
+  count (520 + 110 · players), so the sun's light / eye adaptation may be tuned for one distance —
+  worth a look before 8-player matches.
+- **Merged with main** (session 4 and the hyperspace intro): the intro (loading screen, jump,
+  flash, decoding title, shake) now runs on the restyled home screen — title in the display cut,
+  the numbered menu rows slide in with the light sweep. The eased hover of `ui::smooth` is built
+  into every `theme` widget (`theme::fade`, `chosen_fade`: buttons, rows, tiles, segments,
+  swatches); egui buttons and combo boxes go through `smooth` / `smooth_hover`. The planet type's
+  pros and cons (`preview::planet_info`) show on the HUD's location readout.
+
 ## Session 4 (2026-12-14) — random solar systems with planet types by distance
 
 - **Random planet count**: Small 1–2, Medium 2–3, Large 3–5, Huge 4–6 neutrals per player (still
@@ -249,7 +339,6 @@ on the same PC.
 
 Snapshots: 472.2 KB/s per client (largest 81.3 KB), 3.8 MB/s server upload for 8 clients.
 Network sends are not timed. Client FPS with 8 players: not measured yet.
-
 
 ## Roadmap
 

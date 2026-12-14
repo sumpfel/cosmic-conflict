@@ -3,6 +3,10 @@
 //! shadow-casting directional light aimed at the planet in view, and the graphics settings
 //! (presets for weaker PCs).
 //!
+//! Eye adaptation (`adapt_exposure`): looking closely at a dim part of a planet (low sun,
+//! twilight, night side) opens the exposure by up to `MAX_ADAPT_EV` stops, so zooming in never
+//! makes the view darker; the whole globe and the system keep `BASE_EV100`.
+//!
 //! Lighting: the planet shaders light themselves from the true sun direction of every planet.
 //! Units, buildings and ships use Bevy's lights: a point light in the sun (correct everywhere,
 //! no shadows) cross-faded with a directional light from the sun towards the focused planet
@@ -10,6 +14,7 @@
 //! illuminance there, so the cross-fade is invisible apart from the shadows appearing.
 
 use bevy::anti_alias::fxaa::Fxaa;
+use bevy::camera::Exposure;
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster, NotShadowReceiver, ShadowFilteringMethod};
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -29,6 +34,10 @@ use crate::settings::{AntiAliasing, Graphics, Level, Settings};
 pub const FOCUS_LUX: f32 = 2400.0;
 /// Colour of the sunlight (sRGB).
 pub const SUN_COLOR: Color = Color::srgb(1.0, 0.93, 0.85);
+/// Camera exposure for the system and whole-globe views.
+pub const BASE_EV100: f32 = 9.7;
+/// Most the exposure opens up close to a dim surface (stops).
+pub const MAX_ADAPT_EV: f32 = 2.0;
 
 pub struct PlanetRenderPlugin;
 
@@ -41,7 +50,7 @@ impl Plugin for PlanetRenderPlugin {
         ))
         .init_resource::<SunRig>()
         .insert_resource(DirectionalLightShadowMap { size: 2048 })
-        .add_systems(Update, (apply_graphics, update_sun_rig, update_planet_materials).chain());
+        .add_systems(Update, (apply_graphics, update_sun_rig, update_planet_materials, adapt_exposure).chain());
     }
 }
 
@@ -59,10 +68,11 @@ pub struct PlanetParams {
     pub cloud: Vec4,
     pub cloud2: Vec4,
     pub quality: Vec4,
+    pub view: Vec4,
 }
 
 impl PlanetParams {
-    fn fields(&self) -> [Vec4; 11] {
+    fn fields(&self) -> [Vec4; 12] {
         [
             self.center,
             self.orient,
@@ -75,6 +85,7 @@ impl PlanetParams {
             self.cloud,
             self.cloud2,
             self.quality,
+            self.view,
         ]
     }
 
@@ -270,6 +281,7 @@ pub fn base_params(p: &Planet) -> PlanetParams {
         cloud: Vec3::from(look.cloud).extend(look.coverage),
         cloud2: Vec4::new(ground_top + p.radius * 0.035, 1.0, 0.55, 0.006),
         quality: Vec4::new(3.0, 12.0, 4.0, 5.0),
+        view: Vec4::new(1.0, 0.0, 0.0, 0.0),
     }
 }
 
@@ -555,6 +567,48 @@ pub fn update_sun_rig(
     }
 }
 
+/// How many stops the exposure opens up for a camera `altitude` above a planet of `radius`
+/// that looks at ground where the sun stands `mu` (cosine of the zenith angle) high: nothing from
+/// afar, a quarter stop close to sunlit ground (the bright clouds fade out there), up to
+/// `MAX_ADAPT_EV` in twilight and at night.
+pub fn exposure_boost(mu: f32, altitude: f32, radius: f32) -> f32 {
+    let near = 1.0 - smoothstep(0.6 * radius, 2.2 * radius, altitude);
+    let dim = (0.6 / mu.max(0.15)).log2().max(0.0);
+    (near * (0.25 + dim)).min(MAX_ADAPT_EV)
+}
+
+/// Eases the camera's exposure towards `exposure_boost` for the planet nearest to the camera,
+/// at the point the camera looks at (or below it, when it looks past the planet).
+pub fn adapt_exposure(
+    time: Res<Time>,
+    mut boost: Local<f32>,
+    mut camera: Query<(&GlobalTransform, &mut Exposure), With<MainCamera>>,
+    planets: Query<(&GlobalTransform, &PlanetLook)>,
+) {
+    let Ok((cam_t, mut exposure)) = camera.single_mut() else { return };
+    let eye = cam_t.translation();
+    let fwd = cam_t.forward().as_vec3();
+    let target = planets
+        .iter()
+        .map(|(t, look)| (t.translation(), look.radius))
+        .min_by(|a, b| (eye.distance(a.0) - a.1).total_cmp(&(eye.distance(b.0) - b.1)))
+        .map(|(center, radius)| {
+            let rel = eye - center;
+            let along = rel.dot(fwd);
+            let h = along * along - (rel.length_squared() - radius * radius);
+            let ground = if h >= 0.0 && -along - h.sqrt() > 0.0 { rel + fwd * (-along - h.sqrt()) } else { rel };
+            let mu = ground.normalize_or(Vec3::Y).dot(-center.normalize_or(Vec3::X));
+            exposure_boost(mu, rel.length() - radius, radius)
+        })
+        .unwrap_or(0.0);
+    let dt = time.delta_secs().min(0.1);
+    *boost += (target - *boost) * (1.0 - (-dt * 2.5).exp());
+    let ev = BASE_EV100 - *boost;
+    if (exposure.ev100 - ev).abs() > 1e-3 {
+        exposure.ev100 = ev;
+    }
+}
+
 /// Writes the per-frame parts (sun, shadow mix, cloud fade, orientation) and the quality
 /// settings into every planet's materials.
 #[allow(clippy::type_complexity)]
@@ -598,6 +652,10 @@ pub fn update_planet_materials(
         // Clouds hide the ground: thin them out when the camera comes down to it.
         let altitude = cam_pos.distance(center) - radius;
         p.cloud2.y = 0.15 + 0.85 * smoothstep(0.55 * radius, 2.2 * radius, altitude);
+        // The air is only a few metres deep: close to the ground, view rays run through tens of
+        // metres of its densest part and the ground drowns in haze. Thin it for the view rays
+        // (not the sunlight) as the camera comes down; from orbit the limb looks the same.
+        p.view.x = 0.3 + 0.7 * smoothstep(0.15 * radius, 1.2 * radius, altitude);
         if g.clouds == Level::Off {
             p.cloud.w = 0.0;
         }
@@ -668,6 +726,23 @@ mod tests {
             }
         }
         assert_eq!(base_params(&planet(Biome::Barren)).atmo.w, 0.0);
+    }
+
+    #[test]
+    fn exposure_opens_up_only_close_to_dim_ground() {
+        let r = 60.0;
+        // From afar: never, not even on the night side.
+        assert_eq!(exposure_boost(-0.5, r * 3.0, r), 0.0);
+        assert_eq!(exposure_boost(1.0, r * 3.0, r), 0.0);
+        // Close to sunlit ground: a little; in twilight more; at night the most.
+        let noon = exposure_boost(1.0, 10.0, r);
+        let dusk = exposure_boost(0.25, 10.0, r);
+        let night = exposure_boost(-0.4, 10.0, r);
+        assert!(noon > 0.0 && noon < 0.5, "{noon}");
+        assert!(dusk > noon && night > dusk, "{noon} {dusk} {night}");
+        assert!(night <= MAX_ADAPT_EV);
+        // Coming down eases in.
+        assert!(exposure_boost(0.25, r * 1.2, r) < dusk);
     }
 
     #[test]

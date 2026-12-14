@@ -8,8 +8,37 @@
     2. Bootstrap       7. Abschnitte         12. 3D-Ansichten & Hangar
     3. Grundlagen      8. Bilder & Rahmen    13. Footer
     4. Bild-Slots      9. Buttons & Labels   14. Responsive
-    5. Navigation     10. Bausteine
+    5. Navigation     10. Bausteine           15. Bildansicht (Lightbox)
    ========================================================================== */
+
+
+/* 0. Schriften (fonts/, SIL OFL 1.1 – dieselben Dateien wie im Spiel, auf Latein verkleinert)
+   Archivo ist eine variable Schrift: Stärke 100–900 und Breite 62–125 % (font-stretch). */
+@font-face {
+  font-family: "Archivo";
+  src: url("../fonts/Archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("../fonts/IBMPlexMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("../fonts/IBMPlexMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("../fonts/IBMPlexMono-SemiBold.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+}
 
 
 /* 1. Tokens ---------------------------------------------------------------- */
@@ -243,15 +272,16 @@ a { text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 .hero-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
   gap: 2rem;
   align-items: stretch;
 }
-.hero-copy { display: flex; flex-direction: column; justify-content: flex-end; padding-block: 4rem 3rem; }
+/* Text über dem 3D-Canvas (z-index 10), damit das Modell den Titel nie verdeckt */
+.hero-copy { position: relative; z-index: 11; display: flex; flex-direction: column; justify-content: flex-end; padding-block: 4rem 3rem; }
 .hero-title {
   font-weight: 800;
   font-stretch: 125%;
-  font-size: clamp(2.9rem, 7.2vw, 6.4rem);
+  font-size: clamp(2.9rem, 6.2vw, 5.8rem);
   line-height: 0.88;
   letter-spacing: -0.02em;
   text-transform: uppercase;
@@ -282,7 +312,7 @@ a { text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
   gap: 2rem;
   min-height: 440px;
 }
-.phead-copy { display: flex; flex-direction: column; justify-content: flex-end; padding-block: 4rem 3.25rem; }
+.phead-copy { position: relative; z-index: 11; display: flex; flex-direction: column; justify-content: flex-end; padding-block: 4rem 3.25rem; }
 .phead h1 {
   font-weight: 800;
   font-stretch: 125%;
@@ -506,6 +536,10 @@ kbd {
 .row-link:hover .num { color: var(--signal); }
 .row-link .go::after { content: "→"; font-family: var(--font-mono); color: var(--dim); }
 .row-link:hover .go::after { color: var(--signal); }
+/* Zeile ohne Link (z. B. Kanal, den es noch nicht gibt): kein Hover, gedämpft */
+div.row-link { color: var(--dim); }
+div.row-link:hover h3, div.row-link:hover .num { color: inherit; }
+div.row-link h3 { color: var(--dim); }
 
 /* Abwechselnde Bild/Text-Zeilen */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 5rem); align-items: center; }
@@ -829,3 +863,40 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .arrow::after { transition: none; }
 }
+
+
+/* 15. Bildansicht (Lightbox, js/main.js) ------------------------------------ */
+.zoomable.slot-loaded { cursor: zoom-in; transition: border-color 0.15s; }
+.gallery > .zoomable.slot-loaded:hover { border-color: var(--signal); }
+.zoomable:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.lightbox {
+  padding: 0;
+  max-width: min(96vw, 1680px);
+  max-height: 94vh;
+  border: 1px solid var(--line-2);
+  background: var(--ink);
+  color: var(--paper);
+}
+.lightbox::backdrop { background: rgba(6, 7, 8, 0.9); }
+.lightbox img { display: block; max-width: 100%; max-height: calc(94vh - 3.2rem); margin: 0 auto; object-fit: contain; }
+.lb-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0.85rem;
+  border-top: 1px solid var(--line);
+  font: 500 0.72rem/1.4 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.lb-cap { flex: 1; color: var(--paper); text-transform: none; letter-spacing: 0; font: 400 0.9rem/1.4 var(--font-sans); }
+.lb-bar button {
+  min-width: 2.4rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line-2);
+  background: none;
+  color: var(--paper);
+  font: inherit;
+}
+.lb-bar button:hover, .lb-bar button:focus-visible { border-color: var(--signal); color: var(--signal); }

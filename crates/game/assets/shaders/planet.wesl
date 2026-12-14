@@ -220,7 +220,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let h_c = pp.cloud2.x - length(pos - center);
         let towards_sun = (pos - center) + l * (h_c / max(mu_s, 0.12));
         let cd = cloud_density(quat_rotate_inv(pp.orient, normalize(towards_sun)), pp, time);
-        shadow *= 1.0 - cd * pp.cloud2.z;
+        // Fade with the clouds themselves (thinned out when the camera comes down), or the
+        // ground would be blotched by shadows of clouds that are no longer visible.
+        shadow *= 1.0 - cd * pp.cloud2.z * (0.3 + 0.7 * pp.cloud2.y);
     }
 
     let n_dot_l = clamp(dot(n, l), 0.0, 1.0) * day;

@@ -1527,6 +1527,27 @@ impl Sim {
         self.update_population();
     }
 
+    /// Development helper (`CC_SHOWCASE=battle` on the server): drops one of every unit of
+    /// `attacker` next to the start base of `defender`'s home planet, so a battle starts at once
+    /// (for screenshots of combat).
+    pub fn dev_raid(&mut self, attacker: PlayerId, defender: PlayerId) {
+        let Some(slot) = self.player(defender).map(|p| p.slot) else { return };
+        let Some(home) = self.system.home_of(slot) else { return };
+        let (planet, start, radius) = (home.id, home.start_dir, home.radius);
+        let units: Vec<UnitKind> = (0..self.content.units.len() as UnitKind)
+            .filter(|k| !self.content.unit(*k).piloted() && self.content.unit(*k).weapon.is_some())
+            .collect();
+        for (n, kind) in units.into_iter().enumerate() {
+            let az = n as f32 * 0.21 - 0.6;
+            let loc = match self.content.unit(kind).domain {
+                Domain::Ground => Loc::Ground { planet, dir: geo::offset(start, az, (30.0 + (n % 3) as f32 * 3.0) / radius) },
+                Domain::Space => Loc::Space { pos: self.system.planets[planet as usize].orbit_point(geo::offset(start, az, 34.0 / radius)) },
+            };
+            self.spawn_unit(attacker, kind, loc);
+        }
+        self.update_population();
+    }
+
     /// Removes a player who left (counts as surrender).
     pub fn remove_player(&mut self, id: PlayerId) {
         if let Some(p) = self.player_mut(id) {

@@ -544,10 +544,16 @@ impl Server {
         log::info!("star system generated in {:.3}s (hash {map_hash:016x})", t.elapsed().as_secs_f32());
         let mut sim = Sim::new(self.content.clone(), sys, &self.settings, &inits);
         // Development helper: one of everything (`CC_SHOWCASE=1`: all research; `=research`:
-        // only tier 1, to look at the research tree).
+        // only tier 1, to look at the research tree; `=battle`: all research, and the second
+        // player's army lands next to the first player's base).
         if let Ok(mode) = std::env::var("CC_SHOWCASE") {
             for p in &inits {
                 sim.dev_showcase(p.id, mode != "research");
+            }
+            if mode == "battle"
+                && let [defender, attacker, ..] = inits.as_slice()
+            {
+                sim.dev_raid(attacker.id, defender.id);
             }
         }
         for c in &self.clients {

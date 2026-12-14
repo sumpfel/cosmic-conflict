@@ -16,14 +16,13 @@
   <!-- Favicon: Platzhalter-Planet. Eigenes Icon: <link rel="icon" href="img/shared/favicon.png"> -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='17' fill='%23ebe7df'/%3E%3Cellipse cx='32' cy='32' rx='29' ry='8' fill='none' stroke='%23fa8c28' stroke-width='3' transform='rotate(-22 32 32)'/%3E%3C/svg%3E">
 
-  <!-- Schriften: Archivo (Text + Überschriften, variable Breite) und IBM Plex Mono (Daten) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <!-- Alles kommt vom eigenen Server: keine Google Fonts, kein CDN (Datenschutz, läuft auch offline).
+       Schriften Archivo + IBM Plex Mono liegen in fonts/ und werden in css/style.css eingebunden. -->
+  <link rel="preload" href="fonts/Archivo.woff2" as="font" type="font/woff2" crossorigin>
 
   <!-- Bootstrap 5.3 (Raster, Navigation) + Bootstrap Icons (nur Plattform-/Social-Logos) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap-icons/bootstrap-icons.subset.css">
 
   <!-- Eigenes Stylesheet (immer als Letztes) -->
   <link rel="stylesheet" href="css/style.css">
@@ -79,7 +78,7 @@
       <div class="phead-copy">
         <nav class="crumbs" aria-label="Brotkrümelnavigation"><a href="index.html">Start</a><span>/</span><a href="erklaerung.html">Erklärung</a><span>/</span><span aria-current="page">Hosting</span></nav>
         <h1>Hosting</h1>
-        <p class="lead">Kurzer Einleitungstext: Wie spielt man mit Freunden?</p>
+        <p class="lead">Ein Spiel für Freunde ist mit ein paar Klicks offen. Im lokalen Netzwerk taucht es bei den anderen von selbst auf – übers Internet reicht eine Adresse.</p>
       </div>
       <div class="model-view" data-model="deep_space_array" data-spin="0.18" data-pitch="20"></div>
     </div>
@@ -99,18 +98,18 @@
     <div class="cols" style="--n: 2">
       <div>
         <span class="num">A</span>
-        <div class="media bg-slot" data-bg="img/hosting/im-spiel.jpg" role="img" aria-label="Spiel im Hauptmenü hosten"></div>
+        <div class="media bg-slot" data-bg="img/hosting/im-spiel.jpg" role="img" aria-label="Menü Host a game im Spiel"></div>
         <h3>Im Spiel hosten</h3>
-        <p>Für wen ist diese Variante gedacht?</p>
-        <ul class="ticks"><li>Vorteil 1</li><li>Vorteil 2</li></ul>
+        <p>Für den Spieleabend: Einer hostet direkt aus dem Hauptmenü und spielt selbst mit.</p>
+        <ul class="ticks"><li>Kein zusätzliches Programm – der Server läuft im Spiel mit.</li><li>Freie Plätze lassen sich mit Bots auffüllen.</li></ul>
         <a class="link arrow mb-3" href="#anleitung">Anleitung</a>
       </div>
       <div>
         <span class="num">B</span>
-        <div class="media bg-slot" data-bg="img/hosting/server.jpg" role="img" aria-label="Dedizierter Server"></div>
+        <div class="media bg-slot" data-bg="img/hosting/server.jpg" role="img" aria-label="Dedizierter Server im Terminal"></div>
         <h3>Dedizierter Server</h3>
-        <p>Für wen ist diese Variante gedacht?</p>
-        <ul class="ticks"><li>Vorteil 1</li><li>Vorteil 2</li></ul>
+        <p>Für feste Runden: Der Server läuft ohne Grafik auf einem eigenen Rechner, auch einem ohne Bildschirm.</p>
+        <ul class="ticks"><li>Braucht keine Grafikkarte, läuft im Terminal.</li><li>Name, Port und Bots per Kommandozeile.</li></ul>
         <a class="link arrow mb-3" href="#server">Anleitung</a>
       </div>
     </div>
@@ -129,13 +128,13 @@
     </div>
     <div class="split">
       <ol class="legend">
-        <li><div><strong>Schritt-Titel</strong><br><span>Beschreibung.</span></div></li>
-        <li><div><strong>Schritt-Titel</strong><br><span>Beschreibung.</span></div></li>
-        <li><div><strong>Schritt-Titel</strong><br><span>Beschreibung.</span></div></li>
+        <li><div><strong>Spiel einrichten</strong><br><span>Im Hauptmenü <em>Host multiplayer</em> wählen. Systemgröße, Plätze (2–8), Rohstoffe, Startvorrat und Seed einstellen – jedes mit eigenem Würfel, oder alles auf einmal mit <em>Surprise me</em>.</span></div></li>
+        <li><div><strong>Netzwerk festlegen</strong><br><span>Spielname und Port (Standard 47900) wählen und <em>Visible on the local network</em> eingeschaltet lassen. Bots füllen freie Plätze; wer später beitritt, übernimmt den Platz eines Bots.</span></div></li>
+        <li><div><strong>Freunde holen und starten</strong><br><span>Im selben Netz sehen deine Freunde das Spiel unter <em>Join multiplayer</em>. Übers Internet tippen sie die Adresse ein, die oben in der Lobby steht. Sind alle so weit, startest du die Partie.</span></div></li>
       </ol>
       <figure class="fig">
-        <div class="media r-43 bg-slot" data-bg="img/hosting/lobby.jpg" role="img" aria-label="Lobby im Spiel"></div>
-        <figcaption><b>Abb. 01</b>Lobby</figcaption>
+        <div class="media r-43 bg-slot" data-bg="img/hosting/lobby.jpg" role="img" aria-label="Lobby mit Spielern, Bots und Sternsystem-Vorschau"></div>
+        <figcaption><b>Abb. 01</b>Die Lobby: Spieler, Bots mit Stufe und Stil, Vorschau des Sternsystems</figcaption>
       </figure>
     </div>
   </div>
@@ -153,23 +152,25 @@
     </div>
     <div class="split align-items-start">
       <ol class="legend">
-        <li><div><strong>Server herunterladen</strong><br><span>Beschreibung.</span></div></li>
+        <li><div><strong>Quellcode holen</strong><br><span>Wie auf der <a href="download.html#installation">Download-Seite</a> beschrieben. Der Server braucht weder Grafikkarte noch die Bevy-Abhängigkeiten.</span></div></li>
         <li>
           <div>
-            <strong>Server starten</strong><br><span>Beschreibung.</span>
+            <strong>Server starten</strong><br><span>Ohne Angaben lauscht er auf Port 47900 und ist im LAN sichtbar.</span>
             <div class="code">
               <div class="bar">Terminal</div>
-              <pre><code><span class="c"># Beispiel – durch den echten Befehl ersetzen</span>
-./cc-server</code></pre>
+              <pre><code>cargo run --release -p cc_server
+<span class="c"># mit zwei Computergegnern, eigenem Namen und Port</span>
+cargo run --release -p cc_server -- --bots 2 --difficulty hard \
+    --name "Freitagsrunde" --port 47950</code></pre>
             </div>
           </div>
         </li>
-        <li><div><strong>Port freigeben</strong><br><span>Beschreibung (Router / Firewall).</span></div></li>
-        <li><div><strong>Verbinden</strong><br><span>Beschreibung: IP-Adresse im Spiel unter „Join Game“ eingeben.</span></div></li>
+        <li><div><strong>Port freigeben</strong><br><span>Für Spiele übers Internet TCP 47900 im Router auf den Server-PC weiterleiten und in der Firewall erlauben. Für die LAN-Suche zusätzlich UDP 47901 im lokalen Netz zulassen.</span></div></li>
+        <li><div><strong>Verbinden</strong><br><span>Im Spiel <em>Join multiplayer</em> öffnen: Im LAN steht der Server schon in der Liste, sonst unter <em>Direct connect</em> Adresse und Port eingeben. Die letzten Adressen merkt sich das Spiel.</span></div></li>
       </ol>
       <figure class="fig">
-        <div class="media r-43 bg-slot" data-bg="img/hosting/netzwerk.png" role="img" aria-label="Netzwerk-Skizze"></div>
-        <figcaption><b>Abb. 02</b>Netzwerk-Skizze</figcaption>
+        <div class="media r-43 bg-slot" data-bg="img/hosting/netzwerk.png" role="img" aria-label="Netzwerk-Skizze: ein Server, Spieler im LAN und übers Internet" data-zoomable></div>
+        <figcaption><b>Abb. 02</b>Ein Server, bis zu acht Spieler</figcaption>
       </figure>
     </div>
   </div>
@@ -192,21 +193,23 @@
           <table class="table tbl">
             <thead><tr><th scope="col">Port</th><th scope="col">Protokoll</th><th scope="col">Zweck</th></tr></thead>
             <tbody>
-              <tr><th scope="row">00000</th><td>TCP</td><td>–</td></tr>
-              <tr><th scope="row">00000</th><td>–</td><td>–</td></tr>
+              <tr><th scope="row">47900</th><td>TCP</td><td>das Spiel: Lobby, Befehle, Spielzustand (änderbar)</td></tr>
+              <tr><th scope="row">47901</th><td>UDP</td><td>LAN-Suche – Server antworten auf „Gibt es Spiele?“</td></tr>
             </tbody>
           </table>
         </div>
       </div>
       <div class="col-lg-7">
-        <span class="label d-block mb-2">Einstellungen</span>
+        <span class="label d-block mb-2">Optionen von cc-server</span>
         <div class="table-responsive">
           <table class="table tbl">
             <thead><tr><th scope="col">Option</th><th scope="col">Standard</th><th scope="col">Beschreibung</th></tr></thead>
             <tbody>
-              <tr><th scope="row"><code>option_1</code></th><td>–</td><td>–</td></tr>
-              <tr><th scope="row"><code>option_2</code></th><td>–</td><td>–</td></tr>
-              <tr><th scope="row"><code>option_3</code></th><td>–</td><td>–</td></tr>
+              <tr><th scope="row"><code>--port N</code></th><td>47900</td><td>TCP-Port des Servers</td></tr>
+              <tr><th scope="row"><code>--name NAME</code></th><td>Cosmic Conflict Server</td><td>Name in der Spieleliste</td></tr>
+              <tr><th scope="row"><code>--bots N</code></th><td>0</td><td>Computergegner, höchstens 7</td></tr>
+              <tr><th scope="row"><code>--difficulty D</code></th><td>normal</td><td>easy, normal, hard, brutal oder insane</td></tr>
+              <tr><th scope="row"><code>--no-lan</code></th><td>–</td><td>nicht in der LAN-Suche anzeigen</td></tr>
             </tbody>
           </table>
         </div>
@@ -229,9 +232,10 @@
       </div>
     </div>
     <div class="qa">
-      <details open><summary>Freunde können nicht beitreten</summary><div class="answer">Lösung …</div></details>
-      <details><summary>Verbindung bricht ab</summary><div class="answer">Lösung …</div></details>
-      <details><summary>Falsche Spielversion</summary><div class="answer">Lösung …</div></details>
+      <details open><summary>Freunde sehen mein Spiel nicht in der Liste</summary><div class="answer">Die LAN-Suche funktioniert nur im selben Netzwerk und braucht UDP 47901. Gäste-WLANs und manche Schulnetze blockieren solche Anfragen – dann einfach unter <em>Direct connect</em> die Adresse eingeben, die in der Lobby oben steht.</div></details>
+      <details><summary>Übers Internet klappt die Verbindung nicht</summary><div class="answer">TCP 47900 (oder der gewählte Port) muss im Router auf den Host weitergeleitet sein. Deine Freunde brauchen deine öffentliche IP-Adresse, nicht die lokale (192.168.…).</div></details>
+      <details><summary>Falsche Spielversion</summary><div class="answer">Server und alle Spieler brauchen dieselbe Protokollversion – sie steht im Menü oben rechts, z. B. <code>PROTOCOL 6</code>. Alle auf denselben Stand bringen (<code>git pull</code>) und neu bauen.</div></details>
+      <details><summary>Der Port ist schon belegt</summary><div class="answer">Läuft vielleicht noch ein Server? Sonst im Host-Menü bzw. mit <code>--port</code> einen anderen Port wählen und ihn den Mitspielern mitteilen.</div></details>
     </div>
   </div>
 </section>
@@ -244,7 +248,7 @@
   <div class="container">
     <div class="row g-4">
       <div class="col-lg-5">
-        <p class="dim mb-0" style="max-width: 24em">Ein Satz über das Spiel – zum Beispiel euer Slogan.</p>
+        <p class="dim mb-0" style="max-width: 24em">Echtzeit-Strategie im All: Jeder startet auf seinem eigenen Planeten. Ein Schulprojekt, gebaut mit Rust und Bevy.</p>
       </div>
       <div class="col-6 col-md-3 col-lg-2 offset-lg-1">
         <h2 class="footer-title">Spiel</h2>
@@ -263,34 +267,34 @@
         <ul class="footer-links">
           <li><a href="community.html">Community</a></li>
           <li><a href="team.html">Team</a></li>
-          <li><a href="#">Kontakt</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Kontakt</a></li>
         </ul>
       </div>
       <div class="col-6 col-md-3 col-lg-2">
         <h2 class="footer-title">Kanäle</h2>
         <ul class="footer-links">
-          <li><a href="#">Discord</a></li>
-          <li><a href="#">GitHub</a></li>
-          <li><a href="#">YouTube</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict">GitHub</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Issues</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md">Devlog</a></li>
         </ul>
       </div>
     </div>
     <svg class="wordmark" viewBox="0 0 1000 96" aria-hidden="true" focusable="false"><text x="0" y="92" textLength="1000" lengthAdjust="spacingAndGlyphs">COSMIC CONFLICT</text></svg>
     <div class="footer-bottom">
-      <span>&copy; <span data-year>2026</span> Cosmic Conflict · [Team / Schule]</span>
+      <span>&copy; <span data-year>2026</span> Cosmic Conflict · Schulprojekt SYP · GPL-3.0</span>
       <span>3D-Modelle aus dem Spiel, in Echtzeit gerendert</span>
       <span><a href="#">Impressum</a> · <a href="#">Datenschutz</a></span>
     </div>
   </div>
 </footer>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
 <script src="js/main.js"></script>
 <!-- 3D-Modelle (three.js) -->
 <script type="importmap">
   { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      "three": "./vendor/three/three.module.min.js",
+      "three/addons/": "./vendor/three/addons/"
   } }
 </script>
 <script type="module" src="js/showroom.js"></script>

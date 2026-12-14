@@ -1,20 +1,24 @@
 //! Main menu, match setup (skirmish and hosting), the join screen with the LAN browser, the
 //! lobby and the loading screen.
 //!
-//! Every setting of a match can be rolled with a 🎲 button, alone or all at once; the computer
+//! Every setting of a match can be rolled with a die, alone or all at once; the computer
 //! opponents too (how many, how good, which style).
+//!
+//! The screens follow the website's layout: a navigation bar with the logo and where you are, a
+//! page head (label, big title, lead), numbered sections under hairlines, one orange call to
+//! action at the bottom right.
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use cc_core::PLAYER_COLORS;
 use cc_core::settings::{Abundance, BotConfig, BotDifficulty, BotStyle, MatchSettings, StartResources, SystemSize};
 use cc_protocol::{ClientMsg, LobbyCmd, LobbyState};
-use egui::{Align, Align2, Color32, Layout, RichText, Stroke};
+use egui::{Align, Align2, Color32, FontId, Layout, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
 
-use super::{smooth, smooth_select};
 use super::preview::{PreviewCache, system_preview};
 use super::settings_window::SettingsWindow;
-use super::{ACCENT, BAD, DIM, GOOD, PANEL, TEXT, panel_frame, player_color32};
+use super::theme::{self, BAR_H, DIM, FAINT, LINE, PANEL, PAPER, SIGNAL, WARN, caps, ease, label, mono, strong, title};
+use super::{BAD, GOOD, panel_frame, player_color32, smooth, smooth_hover};
 use crate::audio::{Sfx, Sound};
 use crate::net::{ChatLog, HostedServer, LanBrowser, LobbyRes, MatchRes, MenuMessage, Net, NetStatus, lan_address};
 use crate::game::scene::{MenuIntro, WARP_END};
@@ -29,6 +33,8 @@ pub struct MenuUi {
     prepared: bool,
 }
 
+// --- Home-screen intro -------------------------------------------------------------------------
+
 /// Replays the intro the next time the home screen shows (runs when the menu opens).
 pub fn reset_menu_intro(mut intro: ResMut<MenuIntro>) {
     intro.start = None;
@@ -42,21 +48,32 @@ fn loading_screen(ctx: &egui::Context, now: f32) {
     p.rect_filled(screen, 0.0, Color32::BLACK);
     let c = screen.center();
     let pulse = 0.55 + 0.45 * (now * 2.4).sin().abs();
-    let mut job = egui::text::LayoutJob::default();
-    let fmt = egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: DIM.gamma_multiply(pulse), extra_letter_spacing: 4.0, ..Default::default() };
-    job.append("CHARGING HYPERDRIVE", 0.0, fmt);
-    let galley = p.layout_job(job);
-    p.galley(c - egui::vec2(galley.size().x / 2.0, 22.0), galley, Color32::WHITE);
+    let g = theme::caps_galley(&p, "Charging hyperdrive", 12.0);
+    p.galley(c - vec2(g.size().x / 2.0, 24.0), g, DIM.gamma_multiply(pulse));
     let (w, y) = (180.0, c.y + 6.0);
-    p.hline(c.x - w / 2.0..=c.x + w / 2.0, y, Stroke::new(1.0, Color32::from_white_alpha(24)));
+    p.hline(c.x - w / 2.0..=c.x + w / 2.0, y, Stroke::new(1.0, LINE));
     let x = c.x - w / 2.0 + w * ((now * 0.8).fract());
     let clip = p.with_clip_rect(egui::Rect::from_x_y_ranges(c.x - w / 2.0..=c.x + w / 2.0, y - 4.0..=y + 4.0));
-    clip.hline(x - 40.0..=x, y, Stroke::new(1.5, ACCENT));
-    clip.circle_filled(egui::pos2(x, y), 2.0, Color32::WHITE);
+    clip.hline(x - 40.0..=x, y, Stroke::new(1.5, SIGNAL));
+    clip.rect_filled(egui::Rect::from_center_size(pos2(x, y), vec2(3.0, 3.0)), 0.0, PAPER);
 }
 
 /// Seconds after the title starts until the menu slides in (the title decodes first).
 const INTRO_MENU_DELAY: f32 = 1.7;
+
+/// Where the home screen is in its intro: seconds into the title and into the menu (negative:
+/// not yet), and how far the drop-out shakes the screen.
+#[derive(Clone, Copy)]
+struct Intro {
+    title: f32,
+    menu: f32,
+    shake: egui::Vec2,
+}
+
+impl Intro {
+    /// Fully shown (no intro).
+    const DONE: Intro = Intro { title: 20.0, menu: 20.0, shake: egui::Vec2::ZERO };
+}
 
 /// Cheap hash of `i` and a salt to [0, 1) (stable star positions without storing them).
 fn hash01(i: u32, salt: u32) -> f32 {
@@ -128,17 +145,10 @@ fn hyperspace(ctx: &egui::Context, t: f32) {
     }
 }
 
-/// Ease-out cubic over `[0, 1]`.
-fn ease(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
-}
-
-const WARN: Color32 = Color32::from_rgb(255, 190, 90);
-
-/// Title block, `t` seconds into the title: both words decode letter by letter out of
+/// The two title lines, `t` seconds into the title: the letters decode one by one out of
 /// scrambled glyphs with a red / cyan glitch split, a shockwave rings out when the last letter
-/// locks, then a hairline draws itself in underneath and the tagline fades in.
-fn title(ui: &mut egui::Ui, t: f32) {
+/// locks, then a signal line draws itself in under "Conflict".
+fn decode_title(ui: &mut egui::Ui, t: f32, size: f32) {
     const GLYPHS: &[u8] = b"ABCDEFGHKMNRSTVXZ0123456789#/<>*";
     const LETTERS: f32 = 14.0;
     let locked = 0.35 + (LETTERS - 1.0) * 0.07;
@@ -151,9 +161,10 @@ fn title(ui: &mut egui::Ui, t: f32) {
         1.0 - ease((t - locked) * 2.2)
     };
     let jitter = (t * 53.0).sin() * 3.0 * glitch;
+    let font = FontId::new(size, theme::display());
     let mut n = 0usize;
     let mut word = |ui: &mut egui::Ui, text: &str, color: Color32| -> egui::Rect {
-        // The same letters three times: red and cyan ghosts (same visibility), then the real one.
+        // The same letters three times: red and cyan ghosts, then the real one.
         let tints = [Some(Color32::from_rgb(255, 50, 100)), Some(Color32::from_rgb(40, 235, 255)), None];
         let mut jobs: [egui::text::LayoutJob; 3] = Default::default();
         for ch in text.chars() {
@@ -164,7 +175,7 @@ fn title(ui: &mut egui::Ui, t: f32) {
                 (ch, color.lerp_to_gamma(Color32::WHITE, flash))
             } else if t >= lock - 0.3 {
                 let k = (t * 24.0) as usize * 31 + n * 17;
-                (GLYPHS[k % GLYPHS.len()] as char, ACCENT.gamma_multiply(0.55))
+                (GLYPHS[k % GLYPHS.len()] as char, SIGNAL.gamma_multiply(0.55))
             } else {
                 (ch, Color32::TRANSPARENT)
             };
@@ -174,83 +185,86 @@ fn title(ui: &mut egui::Ui, t: f32) {
                     Some(tint) => tint.gamma_multiply(0.7 * glitch),
                     None => c,
                 };
-                let fmt = egui::TextFormat { font_id: egui::FontId::proportional(64.0), color: c, ..Default::default() };
+                let fmt = egui::TextFormat { font_id: font.clone(), color: c, line_height: Some(size * 0.92), ..Default::default() };
                 job.append(&glyph.to_string(), 0.0, fmt);
             }
             n += 1;
         }
         let [red, cyan, main] = jobs.map(|j| ui.painter().layout_job(j));
-        let (rect, _) = ui.allocate_exact_size(main.size(), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(main.size(), Sense::hover());
         if glitch > 0.01 {
             let dx = glitch * 8.0;
-            ui.painter().galley(rect.min + egui::vec2(dx + jitter, 0.0), red, Color32::WHITE);
-            ui.painter().galley(rect.min - egui::vec2(dx - jitter, 0.0), cyan, Color32::WHITE);
+            ui.painter().galley(rect.min + vec2(dx + jitter, 0.0), red, Color32::WHITE);
+            ui.painter().galley(rect.min - vec2(dx - jitter, 0.0), cyan, Color32::WHITE);
         }
         ui.painter().galley(rect.min, main, Color32::WHITE);
         rect
     };
-    let small = word(ui, "COSMIC", ACCENT);
-    let big = word(ui, "CONFLICT", Color32::WHITE);
+    let top = word(ui, "COSMIC", PAPER);
+    let bottom = word(ui, "CONFLICT", SIGNAL);
     // Shockwave from the title when it locks in.
     let wave = (t - locked) / 1.1;
     if (0.0..1.0).contains(&wave) {
-        let centre = small.union(big).center();
+        let centre = top.union(bottom).center();
         let r = ease(wave) * ui.ctx().content_rect().width() * 0.8;
         let fade = 1.0 - wave;
         let p = ui.ctx().layer_painter(egui::LayerId::background());
-        p.circle_stroke(centre, r, Stroke::new(30.0 * fade, ACCENT.gamma_multiply(0.12 * fade)));
-        p.circle_stroke(centre, r, Stroke::new(10.0 * fade, ACCENT.gamma_multiply(0.3 * fade)));
-        p.circle_stroke(centre, r, Stroke::new(2.5 * fade, Color32::WHITE.gamma_multiply(0.9 * fade)));
+        p.circle_stroke(centre, r, Stroke::new(30.0 * fade, SIGNAL.gamma_multiply(0.12 * fade)));
+        p.circle_stroke(centre, r, Stroke::new(10.0 * fade, SIGNAL.gamma_multiply(0.3 * fade)));
+        p.circle_stroke(centre, r, Stroke::new(2.5 * fade, PAPER.gamma_multiply(0.9 * fade)));
     }
-    let (x, y) = (big.left(), big.bottom() + 4.0);
-    let w = big.width() * ease((t - 1.1) * 1.6);
+    let (x, y) = (bottom.left() + 4.0, bottom.bottom() + 6.0);
+    let w = (bottom.width() - 8.0) * ease((t - 1.1) * 1.6);
     if w > 0.5 {
-        ui.painter().hline(x..=x + w, y, Stroke::new(1.5, ACCENT));
-        ui.painter().circle_filled(egui::pos2(x + w, y), 2.5, ACCENT);
+        ui.painter().hline(x..=x + w, y, Stroke::new(2.0, SIGNAL));
+        ui.painter().rect_filled(egui::Rect::from_center_size(pos2(x + w, y), vec2(5.0, 5.0)), 0.0, SIGNAL);
     }
-    ui.add_space(10.0);
-    let tagline = DIM.gamma_multiply(ease((t - 1.6) * 2.0));
-    ui.label(RichText::new("Every commander starts on a world of their own. Take the system.").size(16.0).color(tagline));
-    ui.add_space(24.0);
 }
 
-/// A wide menu button with a title and a line of explanation. `appear` (0 → 1) slides it in
-/// from the left during the intro.
-fn menu_card(ui: &mut egui::Ui, icon: &str, text: &str, sub: &str, appear: f32) -> egui::Response {
-    let size = egui::vec2(380.0, 62.0);
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    let a = ease(appear);
-    let rect = rect.translate(egui::vec2((1.0 - a) * -40.0, 0.0));
-    // Hover fades in and out (0 → 1 over 0.2 s) instead of switching at once.
-    let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.2);
-    let fill = Color32::from_rgba_premultiplied(10, 16, 28, 235).lerp_to_gamma(Color32::from_rgb(24, 46, 72), h);
-    let stroke = Stroke::new(1.0 + 0.5 * h, Color32::from_rgba_premultiplied(90, 200, 255, 60).lerp_to_gamma(ACCENT, h));
-    let mut p = ui.painter().clone();
-    p.multiply_opacity(a);
-    p.rect(rect, 6.0, fill, stroke, egui::StrokeKind::Inside);
-    // An accent bar grows on the left edge and the content leans a little to the right.
-    let bar = egui::Rect::from_center_size(egui::pos2(rect.left() + 2.5, rect.center().y), egui::vec2(3.0, (rect.height() - 16.0) * h));
-    p.rect_filled(bar, 1.5, ACCENT.gamma_multiply(h));
-    let lean = egui::vec2(5.0 * h, 0.0);
-    p.text(rect.left_center() + egui::vec2(26.0, 0.0) + lean, Align2::CENTER_CENTER, icon, egui::FontId::proportional(24.0), TEXT.lerp_to_gamma(ACCENT, h));
-    p.text(rect.left_top() + egui::vec2(52.0, 9.0) + lean, Align2::LEFT_TOP, text, egui::FontId::proportional(21.0), Color32::WHITE);
-    p.text(rect.left_top() + egui::vec2(52.0, 36.0) + lean, Align2::LEFT_TOP, sub, egui::FontId::proportional(14.0), DIM.lerp_to_gamma(TEXT, h));
-    // A band of light sweeps across the card as it arrives.
-    let sweep = appear - 0.25;
-    if (0.0..1.0).contains(&sweep) {
-        let x = rect.left() + rect.width() * ease(sweep);
-        let clip = p.with_clip_rect(rect);
-        let glow = 1.0 - sweep;
-        clip.rect_filled(egui::Rect::from_center_size(egui::pos2(x, rect.center().y), egui::vec2(40.0, rect.height())), 0.0, ACCENT.gamma_multiply(0.12 * glow));
-        clip.rect_filled(egui::Rect::from_center_size(egui::pos2(x, rect.center().y), egui::vec2(2.0, rect.height())), 0.0, Color32::WHITE.gamma_multiply(0.8 * glow));
-    }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+/// The bar at the top of every menu screen (website navigation): the logo, where you are and the
+/// version.
+fn nav_bar(ctx: &egui::Context, crumbs: &[&str], opacity: f32) {
+    let screen = ctx.content_rect();
+    egui::Area::new("menu_nav".into()).fixed_pos(screen.min).show(ctx, |ui| {
+        ui.set_opacity(opacity);
+        let rect = egui::Rect::from_min_size(screen.min, vec2(screen.width(), BAR_H));
+        ui.painter().rect_filled(rect, 0.0, PANEL);
+        ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, LINE));
+        ui.scope_builder(UiBuilder::new().max_rect(rect.shrink2(vec2(28.0, 0.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
+            theme::brand(ui);
+            if !crumbs.is_empty() {
+                ui.add_space(14.0);
+                theme::vrule(ui, 22.0);
+                ui.add_space(10.0);
+                for (i, c) in crumbs.iter().enumerate() {
+                    if i > 0 {
+                        ui.label(caps("/", 12.0).color(FAINT));
+                    }
+                    let last = i + 1 == crumbs.len();
+                    ui.label(caps(c, 12.0).color(if last { SIGNAL } else { DIM }));
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(caps(format!("v{} · protocol {}", env!("CARGO_PKG_VERSION"), cc_protocol::PROTOCOL_VERSION), 11.0).color(FAINT));
+            });
+        });
+    });
+}
+
+/// The head of a page (website `.phead`): a small label, the big title and a lead.
+fn page_head(ui: &mut egui::Ui, kicker: &str, heading: &str, lead: &str) {
+    ui.label(label(kicker));
+    ui.add_space(6.0);
+    ui.label(title(heading, 46.0));
+    ui.add_space(8.0);
+    ui.label(RichText::new(lead).size(17.0).color(DIM));
 }
 
 /// A framed panel of a fixed width whose contents are stacked vertically (frames inside a
 /// horizontal row would otherwise lay their contents out in a row too).
 fn panel<R>(ui: &mut egui::Ui, width: f32, min_height: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     panel_frame()
+        .inner_margin(egui::Margin::same(18))
         .show(ui, |ui| {
             ui.set_width(width);
             ui.set_min_height(min_height);
@@ -267,29 +281,31 @@ fn panel<R>(ui: &mut egui::Ui, width: f32, min_height: f32, add: impl FnOnce(&mu
 /// one of them (a single closure, so both can borrow the same state).
 fn two_columns(ui: &mut egui::Ui, wide: bool, total: f32, mut f: impl FnMut(&mut egui::Ui, usize, f32)) {
     if wide {
-        let col = (total - 12.0) / 2.0 - 20.0;
+        let col = (total - 12.0) / 2.0 - 38.0;
         ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
             f(ui, 0, col);
             f(ui, 1, col);
         });
     } else {
-        f(ui, 0, total - 20.0);
-        ui.add_space(8.0);
-        f(ui, 1, total - 20.0);
+        f(ui, 0, total - 38.0);
+        ui.add_space(10.0);
+        f(ui, 1, total - 38.0);
     }
 }
 
 /// Page layout for the wide screens: width, and whether two columns fit.
 fn page(ctx: &egui::Context, max: f32) -> (f32, bool) {
     let screen = ctx.content_rect().width();
-    let width = (screen - 48.0).min(max);
+    let width = (screen - 56.0).min(max);
     (width, width >= 980.0)
 }
 
-/// A page centred at the top of the screen that scrolls when the window is too low.
+/// A page centred under the navigation bar that scrolls when the window is too low.
 fn page_area(ctx: &egui::Context, id: &'static str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
-    let height = ctx.content_rect().height() - 44.0;
-    egui::Area::new(egui::Id::new(id)).anchor(Align2::CENTER_TOP, egui::vec2(0.0, 24.0)).show(ctx, |ui| {
+    let top = BAR_H + 30.0;
+    let height = ctx.content_rect().height() - top - 20.0;
+    egui::Area::new(egui::Id::new(id)).anchor(Align2::CENTER_TOP, vec2(0.0, top)).show(ctx, |ui| {
         // An area's room is its size of the last frame: claim the full height so the scroll
         // area below can use it.
         ui.set_min_height(height);
@@ -302,53 +318,52 @@ fn page_area(ctx: &egui::Context, id: &'static str, width: f32, add: impl FnOnce
     });
 }
 
-fn section_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(15.0).strong().color(ACCENT));
-    ui.add_space(2.0);
-}
-
-fn dice(ui: &mut egui::Ui, tip: &str) -> bool {
-    smooth(ui, true, egui::Button::new(RichText::new("🎲").size(18.0)).min_size(egui::vec2(30.0, 24.0))).on_hover_text(tip).clicked()
-}
-
-/// Segmented choice (one button per value).
-fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, all: &[T], label: fn(T) -> &'static str, enabled: bool) -> bool {
-    let mut changed = false;
-    ui.add_enabled_ui(enabled, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
-            for v in all {
-                let sel = *v == *value;
-                let text = RichText::new(label(*v)).color(if sel { Color32::WHITE } else { TEXT });
-                if smooth_select(ui, sel, true, egui::Button::new(text).min_size(egui::vec2(62.0, 26.0))).clicked() && !sel {
-                    *value = *v;
-                    changed = true;
-                }
-            }
-        });
+/// The row at the bottom of a page: a way back on the left, the main action on the right.
+fn page_foot(ui: &mut egui::Ui, back: &str, left: impl FnOnce(&mut egui::Ui) -> bool, right: impl FnOnce(&mut egui::Ui)) -> bool {
+    ui.add_space(18.0);
+    let mut went_back = false;
+    ui.horizontal(|ui| {
+        if theme::button(ui, &format!("←  {back}"), 120.0, 46.0).clicked() {
+            went_back = true;
+        }
+        ui.add_space(8.0);
+        went_back |= left(ui);
+        ui.with_layout(Layout::right_to_left(Align::Center), right);
     });
-    changed
+    ui.add_space(12.0);
+    went_back
+}
+
+/// Segmented choice (one cell per value).
+fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, all: &[T], name: fn(T) -> &'static str, enabled: bool) -> bool {
+    theme::segments(ui, value, all, name, enabled)
 }
 
 fn difficulty_color(d: BotDifficulty) -> Color32 {
     match d {
         BotDifficulty::Easy => GOOD,
-        BotDifficulty::Normal => ACCENT,
+        BotDifficulty::Normal => PAPER,
         BotDifficulty::Hard => WARN,
         BotDifficulty::Brutal => BAD,
-        BotDifficulty::Insane => Color32::from_rgb(220, 90, 255),
+        BotDifficulty::Insane => Color32::from_rgb(206, 120, 255),
     }
 }
 
-fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, value: &mut T, all: &[T], label: fn(T) -> &'static str, tip: fn(T) -> &'static str, width: f32) -> bool {
+fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, value: &mut T, all: &[T], name: fn(T) -> &'static str, tip: fn(T) -> &'static str, width: f32) -> bool {
     let mut changed = false;
-    egui::ComboBox::from_id_salt(id).selected_text(label(*value)).width(width).show_ui(ui, |ui| {
-        for v in all {
-            if smooth_select(ui, *v == *value, false, egui::Button::new(label(*v))).on_hover_text(tip(*v)).clicked() && *v != *value {
-                *value = *v;
-                changed = true;
-            }
-        }
+    smooth_hover(ui, |ui| {
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(name(*value))
+            .width(width)
+            .show_ui(ui, |ui| {
+                for v in all {
+                    if ui.selectable_label(*v == *value, name(*v)).on_hover_text(tip(*v)).clicked() && *v != *value {
+                        *value = *v;
+                        changed = true;
+                    }
+                }
+            })
+            .response
     });
     changed
 }
@@ -437,7 +452,6 @@ pub fn menu_ui(
     if !matches!(*screen, MenuScreen::Skirmish | MenuScreen::Host) {
         state.prepared = false;
     }
-    let left = ctx.content_rect().width() * 0.06;
     // The intro: a jump through hyperspace, a white flash as the camera drops out of warp and
     // brakes towards the planet (`scene::menu_camera_intro`), the title decodes, then the menu
     // slides in. Any key or click skips it.
@@ -456,62 +470,16 @@ pub fn menu_ui(
         intro.start = Some(now - 20.0);
         ti = 20.0;
     }
-    hyperspace(&ctx, ti);
-    let tt = ti - WARP_END - 0.15;
-    let tm = tt - INTRO_MENU_DELAY;
+    let title_t = ti - WARP_END - 0.15;
     // The drop-out shakes the menu for a moment.
     let quake = (1.0 - ease((ti - WARP_END) / 0.7)) * 12.0 * f32::from(ti >= WARP_END);
-    let shake = egui::vec2((ti * 91.0).sin(), (ti * 77.0).cos()) * quake;
+    let shown = if ti >= 20.0 {
+        Intro::DONE
+    } else {
+        Intro { title: title_t, menu: title_t - INTRO_MENU_DELAY, shake: vec2((ti * 91.0).sin(), (ti * 77.0).cos()) * quake }
+    };
     match *screen {
-        MenuScreen::Main => {
-            egui::Area::new("main_menu".into()).anchor(Align2::LEFT_TOP, egui::vec2(left, 70.0) + shake).show(&ctx, |ui| {
-                title(ui, tt);
-                ui.set_opacity(ease(tm * 3.0));
-                panel(ui, 316.0, 0.0, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Commander");
-                        if ui.add(egui::TextEdit::singleline(&mut settings.name).desired_width(200.0).char_limit(24)).lost_focus() {
-                            settings.save();
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("Colour");
-                        ui.add_space(14.0);
-                        if colour_picker(ui, settings.color, &[]).is_some_and(|c| {
-                            settings.color = c;
-                            true
-                        }) {
-                            settings.save();
-                        }
-                    });
-                });
-                ui.add_space(14.0);
-                if menu_card(ui, "▶", "Skirmish", "You against computer opponents", (tm - 0.15) * 2.5).clicked() {
-                    *screen = MenuScreen::Skirmish;
-                }
-                ui.add_space(4.0);
-                if menu_card(ui, "🖧", "Host multiplayer", "Open a lobby for friends — with or without bots", (tm - 0.23) * 2.5).clicked() {
-                    state.port_text = settings.port.to_string();
-                    *screen = MenuScreen::Host;
-                }
-                ui.add_space(4.0);
-                if menu_card(ui, "🔍", "Join multiplayer", "Find games on your network or enter an address", (tm - 0.31) * 2.5).clicked() {
-                    lan.refresh();
-                    *screen = MenuScreen::Join;
-                }
-                ui.add_space(4.0);
-                if menu_card(ui, "⚙", "Settings", "Graphics, sound, camera", (tm - 0.39) * 2.5).clicked() {
-                    settings_window.open = !settings_window.open;
-                }
-                ui.add_space(4.0);
-                if menu_card(ui, "🗙", "Quit", "Back to reality", (tm - 0.47) * 2.5).clicked() {
-                    exit.write(AppExit::Success);
-                }
-                ui.add_space(24.0);
-                ui.label(RichText::new("Controls: middle-drag / WASD rotate · wheel zoom · left select · right order").small().color(DIM));
-                ui.label(RichText::new("Tab next planet · H home · Space system view · F focus selection · R research").small().color(DIM));
-            });
-        }
+        MenuScreen::Main => main_screen(&ctx, &mut screen, &mut settings, &mut state, &mut lan, &mut settings_window, &mut exit, shown),
         MenuScreen::Skirmish | MenuScreen::Host => {
             let skirmish = *screen == MenuScreen::Skirmish;
             if !state.prepared {
@@ -527,62 +495,153 @@ pub fn menu_ui(
                     settings.host.bots.push(BotConfig::default());
                 }
             }
+            theme::shade(&ctx, 0.6);
+            nav_bar(&ctx, &["Menu", if skirmish { "Skirmish" } else { "Host" }], 1.0);
             setup_screen(&ctx, skirmish, &mut settings, &mut state, &mut preview, &mut net, &mut hosted, &content, &mut msg, &mut screen);
         }
-        MenuScreen::Join => join_screen(&ctx, &mut settings, &mut net, &mut lan, &mut screen, &content),
+        MenuScreen::Join => {
+            theme::shade(&ctx, 0.6);
+            nav_bar(&ctx, &["Menu", "Join"], 1.0);
+            join_screen(&ctx, &mut settings, &mut net, &mut lan, &mut screen, &content);
+        }
         MenuScreen::Lobby => {
+            theme::shade(&ctx, 0.6);
+            nav_bar(&ctx, &["Menu", if hosted.skirmish { "Skirmish" } else { "Lobby" }], 1.0);
             lobby_screen(&ctx, &mut net, &mut hosted, &lobby, &mut chat, &mut settings, &mut state, &mut screen, &mut preview)
         }
     }
+    // Over the backdrop (and the left shade), under the menu.
+    hyperspace(&ctx, ti);
     if let Some(text) = msg.0.clone() {
         egui::Area::new("menu_error".into())
-            .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -40.0))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -40.0))
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
-                panel_frame().stroke(egui::Stroke::new(1.2, BAD)).show(ui, |ui| {
+                let r = panel_frame().stroke(Stroke::new(1.0, BAD)).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(text).color(BAD));
-                        if smooth(ui, true, egui::Button::new("OK")).clicked() {
+                        ui.label(caps("Error", 12.0).color(BAD));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(text).color(PAPER));
+                        ui.add_space(10.0);
+                        if theme::button(ui, "OK", 60.0, 30.0).clicked() {
                             msg.0 = None;
                         }
                     });
                 });
+                ui.painter().rect_filled(egui::Rect::from_min_size(r.response.rect.min, vec2(3.0, r.response.rect.height())), 0.0, BAD);
             });
     }
     Ok(())
 }
 
-/// Colour dots; returns the clicked one. `taken` colours are dimmed and cannot be picked.
-fn colour_picker(ui: &mut egui::Ui, current: u8, taken: &[u8]) -> Option<u8> {
-    let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for i in 0..PLAYER_COLORS.len() as u8 {
-            let is_taken = taken.contains(&i);
-            let mine = i == current;
-            let (r, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
-            // Selection and hover ease in and out.
-            let sel = ui.ctx().animate_bool_with_time(resp.id.with("selected"), mine, 0.2);
-            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && !is_taken && !mine, 0.15);
-            let radius = 7.5 + 2.5 * sel + 1.0 * hov;
-            ui.painter().circle_filled(r.center(), radius, player_color32(i).gamma_multiply(if is_taken { 0.25 } else { 1.0 }));
-            if sel > 0.01 {
-                ui.painter().circle_stroke(r.center(), radius + 1.0, Stroke::new(2.0 * sel, Color32::WHITE.gamma_multiply(sel)));
-            }
-            if hov > 0.01 {
-                ui.painter().circle_stroke(r.center(), radius + 1.5, Stroke::new(1.0, Color32::from_white_alpha((140.0 * hov) as u8)));
-            }
-            if resp.clicked() && !is_taken && !mine {
-                picked = Some(i);
+/// The home screen: the title over the spinning globe, the menu as numbered rows and a readout
+/// bar with the commander's name, colour and the controls. `intro` times their entrance.
+#[allow(clippy::too_many_arguments)]
+fn main_screen(
+    ctx: &egui::Context,
+    screen: &mut MenuScreen,
+    settings: &mut Settings,
+    state: &mut MenuUi,
+    lan: &mut LanBrowser,
+    settings_window: &mut SettingsWindow,
+    exit: &mut MessageWriter<AppExit>,
+    intro: Intro,
+) {
+    theme::shade_left(ctx);
+    let chrome = ease(intro.menu * 3.0);
+    nav_bar(ctx, &[], chrome);
+    let rect = ctx.content_rect();
+    let compact = rect.height() < 880.0;
+    let readout_h = 84.0;
+    let left = rect.left() + (rect.width() * 0.06).max(28.0);
+    let at = pos2(left, BAR_H + if compact { 26.0 } else { 52.0 }) + intro.shake;
+    egui::Area::new("main_menu".into()).fixed_pos(at).show(ctx, |ui| {
+        // Room for the title; the menu rows are narrower.
+        ui.set_width(680.0);
+        let width = 480.0;
+        ui.label(label("Real-time strategy in space").color(DIM.gamma_multiply(ease(intro.title * 3.0))));
+        ui.add_space(12.0);
+        let size = if compact { 62.0 } else { 82.0 };
+        ui.spacing_mut().item_spacing.y = 0.0;
+        decode_title(ui, intro.title, size);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.add_space(if compact { 12.0 } else { 18.0 });
+        let tagline = PAPER.gamma_multiply(ease((intro.title - 1.6) * 2.0));
+        ui.label(RichText::new("Every commander starts on a world of their own.\nTake the system.").size(18.0).color(tagline));
+        ui.add_space(if compact { 18.0 } else { 34.0 });
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (line, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
+        let drawn = width * ease(intro.menu * 2.0);
+        ui.painter().hline(line.left()..=line.left() + drawn, line.center().y, Stroke::new(1.0, LINE));
+        let rows = [
+            ("01", "Skirmish", "You against computer opponents"),
+            ("02", "Host multiplayer", "Open a lobby for friends — with or without bots"),
+            ("03", "Join multiplayer", "Find games on your network or enter an address"),
+            ("04", "Settings", "Graphics, sound, camera, interface size"),
+            ("05", "Quit", "Back to reality"),
+        ];
+        for (i, (num, name, sub)) in rows.into_iter().enumerate() {
+            if theme::row_link_in(ui, num, name, sub, width, compact, (intro.menu - 0.15 - i as f32 * 0.08) * 2.5).clicked() {
+                match i {
+                    0 => *screen = MenuScreen::Skirmish,
+                    1 => {
+                        state.port_text = settings.port.to_string();
+                        *screen = MenuScreen::Host;
+                    }
+                    2 => {
+                        lan.refresh();
+                        *screen = MenuScreen::Join;
+                    }
+                    3 => settings_window.open = !settings_window.open,
+                    _ => {
+                        exit.write(AppExit::Success);
+                    }
+                }
             }
         }
     });
-    picked
+    // Readout bar: who you are and how to play.
+    egui::Area::new("main_readout".into()).fixed_pos(pos2(rect.left(), rect.bottom() - readout_h)).show(ctx, |ui| {
+        ui.set_opacity(chrome);
+        let bar = egui::Rect::from_min_size(pos2(rect.left(), rect.bottom() - readout_h), vec2(rect.width(), readout_h));
+        ui.painter().rect_filled(bar, 0.0, PANEL);
+        ui.painter().hline(bar.x_range(), bar.top() + 0.5, Stroke::new(1.0, LINE));
+        ui.scope_builder(UiBuilder::new().max_rect(bar.shrink2(vec2(left - rect.left(), 12.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            theme::readout(ui, "Commander", |ui| {
+                let edit = egui::TextEdit::singleline(&mut settings.name).desired_width(190.0).char_limit(24);
+                if theme::field(ui, edit).lost_focus() {
+                    settings.save();
+                }
+            });
+            theme::vrule(ui, 50.0);
+            theme::readout(ui, "Colour", |ui| {
+                ui.add_space(4.0);
+                if let Some(c) = theme::swatches(ui, settings.color, &[], player_color32, PLAYER_COLORS.len() as u8) {
+                    settings.color = c;
+                    settings.save();
+                }
+            });
+            theme::vrule(ui, 50.0);
+            theme::readout(ui, "Controls", |ui| {
+                ui.add_space(4.0);
+                theme::keys(
+                    ui,
+                    &[("LMB", "select"), ("RMB", "order"), ("MMB", "turn"), ("WASD", "move"), ("Wheel", "zoom"), ("Space", "system"), ("C", "free camera"), ("R", "research"), ("Enter", "chat")],
+                );
+            });
+        });
+    });
+}
+
+/// Colour swatches; returns the clicked one. `taken` colours cannot be picked.
+fn colour_picker(ui: &mut egui::Ui, current: u8, taken: &[u8]) -> Option<u8> {
+    theme::swatches(ui, current, taken, player_color32, PLAYER_COLORS.len() as u8)
 }
 
 /// A left-aligned name in a fixed-width cell (rows line up).
 fn name_cell(ui: &mut egui::Ui, text: RichText) {
-    ui.allocate_ui_with_layout(egui::vec2(170.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(170.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
         ui.set_min_width(170.0);
         ui.add(egui::Label::new(text).truncate());
     });
@@ -595,13 +654,12 @@ enum BotEdit {
     Remove,
 }
 
-/// One computer opponent: colour, name, difficulty, style, dice, remove.
+/// One computer opponent: colour, name, difficulty, style, die, remove.
 fn bot_row(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug + Copy, name: &str, color: u8, cfg: &mut BotConfig, editable: bool) -> BotEdit {
     let mut edit = BotEdit::None;
     ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-        ui.painter().circle_filled(r.center(), 6.0, player_color32(color));
-        name_cell(ui, RichText::new(name).color(TEXT));
+        theme::swatch(ui, player_color32(color));
+        name_cell(ui, RichText::new(name).color(PAPER));
         if editable {
             if combo(ui, (id, "d"), &mut cfg.difficulty, &BotDifficulty::ALL, BotDifficulty::label, BotDifficulty::describe, 100.0) {
                 edit = BotEdit::Changed;
@@ -609,15 +667,15 @@ fn bot_row(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug + Copy,
             if combo(ui, (id, "s"), &mut cfg.style, &BotStyle::ALL, BotStyle::label, BotStyle::describe, 112.0) {
                 edit = BotEdit::Changed;
             }
-            if dice(ui, "Random difficulty and style") {
+            if theme::dice(ui, "Random difficulty and style") {
                 *cfg = random_bot();
                 edit = BotEdit::Changed;
             }
-            if smooth(ui, true, egui::Button::new(RichText::new("🗙").color(BAD)).min_size(egui::vec2(26.0, 24.0))).on_hover_text("Remove").clicked() {
+            if theme::cross(ui, "Remove") {
                 edit = BotEdit::Remove;
             }
         } else {
-            ui.label(RichText::new(cfg.difficulty.label()).color(difficulty_color(cfg.difficulty))).on_hover_text(cfg.difficulty.describe());
+            theme::tag(ui, cfg.difficulty.label(), difficulty_color(cfg.difficulty)).on_hover_text(cfg.difficulty.describe());
             ui.label(RichText::new(cfg.style.label()).color(DIM)).on_hover_text(cfg.style.describe());
         }
     });
@@ -627,27 +685,29 @@ fn bot_row(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug + Copy,
 /// Add / roll / clear buttons and "set all" under a bot list. Returns true when `bots` changed.
 fn bot_tools(ui: &mut egui::Ui, bots: &mut Vec<BotConfig>, room: usize) -> bool {
     let mut changed = false;
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if smooth(ui, room > 0, egui::Button::new("+ Add opponent")).on_disabled_hover_text("Every seat is taken (8 players at most).").clicked() {
+        if smooth(ui, room > 0, egui::Button::new("+  Add opponent").min_size(vec2(0.0, 30.0)))
+            .on_disabled_hover_text("Every seat is taken (8 players at most).")
+            .clicked()
+        {
             let cfg = bots.last().copied().unwrap_or_default();
             bots.push(cfg);
             changed = true;
         }
-        if smooth(ui, true, egui::Button::new("🎲 Random opponents"))
-            .on_hover_text("A random number of opponents with random difficulty and style")
-            .clicked()
-        {
+        let tip = "A random number of opponents with random difficulty and style";
+        if theme::dice(ui, tip) | theme::button(ui, "Random opponents", 0.0, 30.0).on_hover_text(tip).clicked() {
             *bots = random_bots((bots.len() + room).min(5));
             changed = true;
         }
-        if !bots.is_empty() && smooth(ui, true, egui::Button::new("Clear")).clicked() {
+        if !bots.is_empty() && theme::button(ui, "Clear", 0.0, 30.0).clicked() {
             bots.clear();
             changed = true;
         }
     });
     if bots.len() > 1 {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Set all:").small().color(DIM));
+            ui.label(label("Set all"));
             let mut d = bots[0].difficulty;
             if combo(ui, "all_d", &mut d, &BotDifficulty::ALL, BotDifficulty::label, BotDifficulty::describe, 100.0) {
                 bots.iter_mut().for_each(|b| b.difficulty = d);
@@ -676,49 +736,58 @@ fn predicted_bot_colors(host: u8, n: usize) -> Vec<u8> {
     out
 }
 
+/// The label column of a settings grid.
+fn grid_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.allocate_ui_with_layout(vec2(104.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_width(104.0);
+        ui.label(label(text))
+    })
+    .inner
+}
+
 /// The star-system settings (both the setup screen and the lobby). Returns true on a change.
 fn system_settings(ui: &mut egui::Ui, s: &mut HostSetup, seed_text: &mut String, enabled: bool, seats: Option<(&mut u8, u8)>) -> bool {
     let mut changed = false;
-    egui::Grid::new("system_settings").num_columns(3).spacing([10.0, 9.0]).show(ui, |ui| {
-        ui.label("Size");
+    egui::Grid::new("system_settings").num_columns(3).spacing([12.0, 10.0]).show(ui, |ui| {
+        grid_label(ui, "Size");
         changed |= choice(ui, &mut s.size, &SystemSize::ALL, SystemSize::label, enabled);
-        if enabled && dice(ui, "Random size") {
+        if enabled && theme::dice(ui, "Random size") {
             s.size = pick(&SystemSize::ALL);
             changed = true;
         }
         ui.end_row();
         if let Some((seats, min)) = seats {
-            ui.label("Seats").on_hover_text("Players in the match, humans and bots (bots give their seat to joining friends)");
+            grid_label(ui, "Seats").on_hover_text("Players in the match, humans and bots (bots give their seat to joining friends)");
             ui.add_enabled_ui(enabled, |ui| {
                 changed |= ui.add(egui::Slider::new(seats, min.max(1)..=MatchSettings::MAX_PLAYERS)).changed();
             });
-            if enabled && dice(ui, "Random number of seats") {
+            if enabled && theme::dice(ui, "Random number of seats") {
                 *seats = rand::random_range(min.max(2)..=MatchSettings::MAX_PLAYERS);
                 changed = true;
             }
             ui.end_row();
         }
-        ui.label("Resources").on_hover_text("How much every deposit holds");
+        grid_label(ui, "Resources").on_hover_text("How much every deposit holds");
         changed |= choice(ui, &mut s.abundance, &Abundance::ALL, Abundance::label, enabled);
-        if enabled && dice(ui, "Random resources") {
+        if enabled && theme::dice(ui, "Random resources") {
             s.abundance = pick(&Abundance::ALL);
             changed = true;
         }
         ui.end_row();
-        ui.label("Start stock");
+        grid_label(ui, "Start stock");
         changed |= choice(ui, &mut s.start, &StartResources::ALL, StartResources::label, enabled);
-        if enabled && dice(ui, "Random start stock") {
+        if enabled && theme::dice(ui, "Random start stock") {
             s.start = pick(&StartResources::ALL);
             changed = true;
         }
         ui.end_row();
-        ui.label("Seed").on_hover_text("The same seed and size always give the same star system");
+        grid_label(ui, "Seed").on_hover_text("The same seed and size always give the same star system");
         ui.horizontal(|ui| {
             let id = egui::Id::new("seed_text");
             if seed_text.parse::<u64>().ok() != Some(s.seed) && !ui.memory(|m| m.has_focus(id)) {
                 *seed_text = s.seed.to_string();
             }
-            let r = ui.add_enabled(enabled, egui::TextEdit::singleline(seed_text).id(id).desired_width(110.0));
+            let r = ui.add_enabled_ui(enabled, |ui| theme::field(ui, egui::TextEdit::singleline(seed_text).id(id).font(FontId::monospace(14.0)).desired_width(120.0))).inner;
             if r.lost_focus()
                 && let Ok(v) = seed_text.trim().parse::<u64>()
                 && v != s.seed
@@ -727,7 +796,7 @@ fn system_settings(ui: &mut egui::Ui, s: &mut HostSetup, seed_text: &mut String,
                 changed = true;
             }
         });
-        if enabled && dice(ui, "New star system") {
+        if enabled && theme::dice(ui, "New star system") {
             s.seed = random_seed();
             changed = true;
         }
@@ -754,19 +823,15 @@ fn setup_screen(
     page_area(ctx, "setup", width, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                let (t, sub) = if skirmish {
-                    ("SKIRMISH", "Pick a star system and your opponents. The match starts right away.")
+                if skirmish {
+                    page_head(ui, "Match setup", "Skirmish", "Pick a star system and your opponents. The match starts right away.");
                 } else {
-                    ("HOST A GAME", "Set up the match; friends join your lobby before you start.")
-                };
-                ui.label(RichText::new(t).size(36.0).strong().color(ACCENT));
-                ui.label(RichText::new(sub).color(DIM));
+                    page_head(ui, "Match setup", "Host a game", "Set up the match; friends join your lobby before you start.");
+                }
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if smooth(ui, true, egui::Button::new(RichText::new("🎲  Surprise me").size(16.0)).min_size(egui::vec2(160.0, 34.0)))
-                    .on_hover_text("Random star system, seats and opponents")
-                    .clicked()
-                {
+            ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
+                let tip = "Random star system, seats and opponents";
+                if theme::button(ui, "Surprise me", 0.0, 30.0).on_hover_text(tip).clicked() | theme::dice(ui, tip) {
                     randomize_system(&mut settings.host);
                     settings.host.bots = random_bots(if skirmish { 5 } else { 4 });
                     if !skirmish {
@@ -777,147 +842,167 @@ fn setup_screen(
                 }
             });
         });
-        ui.add_space(10.0);
+        ui.add_space(22.0);
         let host_color = settings.color;
         two_columns(ui, wide, width, |ui, column, col| {
             if column == 0 {
-            // --- Star system ---
-            panel(ui, col, 0.0, |ui| {
-                section_title(ui, "STAR SYSTEM");
-                let size_hint = match settings.host.size {
-                    SystemSize::Small => "Small: one neutral planet per player — fast, early fights.",
-                    SystemSize::Medium => "Medium: two neutral planets per player.",
-                    SystemSize::Large => "Large: three neutral planets per player — room to expand.",
-                    SystemSize::Huge => "Huge: four neutral planets per player — long games, big empires.",
-                };
-                ui.horizontal_top(|ui| {
-                    let players = if skirmish { 1 + settings.host.bots.len() } else { settings.host.seats.max(1 + settings.host.bots.len() as u8) as usize };
-                    let mut colors = vec![host_color];
-                    colors.extend(predicted_bot_colors(host_color, settings.host.bots.len()));
-                    let ms = settings.host.match_settings(players as u8);
-                    system_preview(ui, preview, &ms, players, &colors, 210.0);
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(20.0);
-                        ui.label(RichText::new(size_hint).color(TEXT));
-                        ui.add_space(6.0);
-                        ui.label(RichText::new("Rings mark the home worlds in their player's colour. Hover a planet for details.").small().color(DIM));
+                // --- Star system ---
+                panel(ui, col, 0.0, |ui| {
+                    theme::section(ui, "01", "Star system");
+                    let size_hint = match settings.host.size {
+                        SystemSize::Small => "One neutral planet per player — fast, early fights.",
+                        SystemSize::Medium => "Two neutral planets per player.",
+                        SystemSize::Large => "Three neutral planets per player — room to expand.",
+                        SystemSize::Huge => "Four neutral planets per player — long games, big empires.",
+                    };
+                    ui.horizontal_top(|ui| {
+                        let players = if skirmish { 1 + settings.host.bots.len() } else { settings.host.seats.max(1 + settings.host.bots.len() as u8) as usize };
+                        let mut colors = vec![host_color];
+                        colors.extend(predicted_bot_colors(host_color, settings.host.bots.len()));
+                        let ms = settings.host.match_settings(players as u8);
+                        system_preview(ui, preview, &ms, players, &colors, 210.0);
+                        ui.add_space(14.0);
+                        ui.vertical(|ui| {
+                            ui.add_space(16.0);
+                            ui.label(strong(settings.host.size.label(), 20.0));
+                            ui.label(RichText::new(size_hint).color(PAPER));
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("Rings mark the home worlds in their player's colour. Hover a planet for details.").small().color(DIM));
+                        });
                     });
+                    ui.add_space(12.0);
+                    let min_seats = settings.host.bots.len() as u8 + 1;
+                    let host = &mut settings.host;
+                    let mut seats = host.seats.max(min_seats);
+                    let seats_ref = if skirmish { None } else { Some((&mut seats, min_seats)) };
+                    if system_settings(ui, host, &mut state.seed_text, true, seats_ref) {
+                        save = true;
+                    }
+                    if !skirmish {
+                        host.seats = seats;
+                    }
+                    ui.add_space(4.0);
+                    ui.checkbox(&mut host.fixed_seed, "Keep this seed next time").changed().then(|| save = true);
                 });
-                ui.add_space(8.0);
-                let min_seats = settings.host.bots.len() as u8 + 1;
-                let host = &mut settings.host;
-                let mut seats = host.seats.max(min_seats);
-                let seats_ref = if skirmish { None } else { Some((&mut seats, min_seats)) };
-                if system_settings(ui, host, &mut state.seed_text, true, seats_ref) {
-                    save = true;
-                }
-                if !skirmish {
-                    host.seats = seats;
-                }
-                ui.checkbox(&mut host.fixed_seed, "Keep this seed next time").changed().then(|| save = true);
-            });
             } else {
-            // --- Opponents ---
-            panel(ui, col, if !wide { 0.0 } else if skirmish { 448.0 } else { 494.0 }, |ui| {
-                section_title(ui, "OPPONENTS");
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                    ui.painter().circle_filled(r.center(), 6.0, player_color32(host_color));
-                    ui.label(RichText::new(&settings.name).strong());
-                    ui.label(RichText::new("you").small().color(ACCENT));
-                });
-                let colors = predicted_bot_colors(host_color, settings.host.bots.len());
-                let mut remove = None;
-                egui::ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
-                    for (i, cfg) in settings.host.bots.iter_mut().enumerate() {
-                        match bot_row(ui, ("setup_bot", i), &format!("Computer {}", i + 1), colors[i], cfg, true) {
-                            BotEdit::Changed => save = true,
-                            BotEdit::Remove => remove = Some(i),
-                            BotEdit::None => {}
+                // --- Opponents ---
+                panel(ui, col, if !wide { 0.0 } else if skirmish { 470.0 } else { 516.0 }, |ui| {
+                    theme::section(ui, "02", "Opponents");
+                    ui.horizontal(|ui| {
+                        theme::swatch(ui, player_color32(host_color));
+                        name_cell(ui, strong(&settings.name, 16.0));
+                        theme::tag(ui, "you", SIGNAL);
+                    });
+                    let colors = predicted_bot_colors(host_color, settings.host.bots.len());
+                    let mut remove = None;
+                    egui::ScrollArea::vertical().max_height(236.0).show(ui, |ui| {
+                        for (i, cfg) in settings.host.bots.iter_mut().enumerate() {
+                            match bot_row(ui, ("setup_bot", i), &format!("Computer {}", i + 1), colors[i], cfg, true) {
+                                BotEdit::Changed => save = true,
+                                BotEdit::Remove => remove = Some(i),
+                                BotEdit::None => {}
+                            }
                         }
+                        if settings.host.bots.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(if skirmish { "No opponents yet: a sandbox on your own. Add some!" } else { "No computer opponents: only humans will play." })
+                                    .color(DIM),
+                            );
+                        }
+                    });
+                    if let Some(i) = remove {
+                        settings.host.bots.remove(i);
+                        save = true;
                     }
-                    if settings.host.bots.is_empty() {
-                        ui.label(RichText::new(if skirmish {
-                            "No opponents yet: a sandbox on your own. Add some!"
-                        } else {
-                            "No computer opponents: only humans will play."
-                        }).italics().color(DIM));
+                    let room = (MatchSettings::MAX_PLAYERS as usize).saturating_sub(1 + settings.host.bots.len());
+                    if bot_tools(ui, &mut settings.host.bots, room) {
+                        save = true;
+                    }
+                    if let Some(cfg) = settings.host.bots.last() {
+                        ui.add_space(10.0);
+                        theme::hairline(ui);
+                        ui.add_space(8.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(caps(cfg.difficulty.label(), 11.5).color(difficulty_color(cfg.difficulty)));
+                            ui.label(RichText::new(cfg.difficulty.describe()).small().color(DIM));
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(caps(cfg.style.label(), 11.5).color(PAPER));
+                            ui.label(RichText::new(cfg.style.describe()).small().color(DIM));
+                        });
                     }
                 });
-                if let Some(i) = remove {
-                    settings.host.bots.remove(i);
-                    save = true;
-                }
-                ui.add_space(4.0);
-                let room = (MatchSettings::MAX_PLAYERS as usize).saturating_sub(1 + settings.host.bots.len());
-                if bot_tools(ui, &mut settings.host.bots, room) {
-                    save = true;
-                }
-                ui.add_space(6.0);
-                if let Some(cfg) = settings.host.bots.last() {
-                    ui.label(RichText::new(format!("{}: {}", cfg.difficulty.label(), cfg.difficulty.describe())).small().color(DIM));
-                    ui.label(RichText::new(format!("{}: {}", cfg.style.label(), cfg.style.describe())).small().color(DIM));
-                }
-            });
             }
         });
         // --- Network (hosting only) ---
         if !skirmish {
-            ui.add_space(8.0);
-            panel(ui, width - 20.0, 0.0, |ui| {
-                section_title(ui, "NETWORK");
+            ui.add_space(12.0);
+            panel(ui, width - 38.0, 0.0, |ui| {
+                theme::section(ui, "03", "Network");
                 ui.horizontal(|ui| {
-                    ui.label("Game name");
+                    ui.label(label("Game name"));
                     let hint = format!("{}'s game", settings.name);
-                    if ui.add(egui::TextEdit::singleline(&mut settings.host.server_name).hint_text(hint).desired_width(220.0).char_limit(32)).lost_focus() {
+                    if theme::field(ui, egui::TextEdit::singleline(&mut settings.host.server_name).hint_text(hint).desired_width(240.0).char_limit(32)).lost_focus() {
                         save = true;
                     }
-                    ui.add_space(12.0);
-                    ui.label("Port");
-                    ui.add(egui::TextEdit::singleline(&mut state.port_text).desired_width(70.0));
-                    ui.add_space(12.0);
+                    ui.add_space(16.0);
+                    ui.label(label("Port"));
+                    theme::field(ui, egui::TextEdit::singleline(&mut state.port_text).font(FontId::monospace(14.0)).desired_width(70.0));
+                    ui.add_space(16.0);
                     if ui.checkbox(&mut settings.host.lan, "Visible on the local network").on_hover_text("Players on your network see the game in their list").changed() {
                         save = true;
                     }
                 });
                 let port = state.port_text.trim().parse::<u16>().unwrap_or(settings.port);
-                match lan_address() {
-                    Some(ip) => {
-                        ui.label(RichText::new(format!("Friends join with {ip}:{port} (internet: your public IP, with port {port} forwarded)")).small().color(DIM));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(label("Friends join with"));
+                    match lan_address() {
+                        Some(ip) => {
+                            ui.label(mono(format!("{ip}:{port}"), 14.0).color(PAPER));
+                            ui.label(RichText::new(format!("(internet: your public IP, with port {port} forwarded)")).small().color(DIM));
+                        }
+                        None => {
+                            ui.label(RichText::new(format!("your IP address and port {port}")).color(PAPER));
+                        }
                     }
-                    None => {
-                        ui.label(RichText::new(format!("Friends join with your IP address and port {port}.")).small().color(DIM));
-                    }
-                }
+                });
             });
         }
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if smooth(ui, true, egui::Button::new(RichText::new("Back").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
-                *screen = MenuScreen::Main;
-            }
-            if let NetStatus::Connecting(a) = &net.status {
-                ui.add(egui::Spinner::new());
-                ui.label(format!("Starting {a} …"));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = if skirmish { "Start skirmish  ▶" } else { "Open lobby  ▶" };
-                let go = smooth(ui, true, egui::Button::new(RichText::new(label).size(18.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(28, 110, 70)).min_size(egui::vec2(210.0, 40.0)));
-                if go.clicked() {
+        let starting = match &net.status {
+            NetStatus::Connecting(a) => Some(a.clone()),
+            _ => None,
+        };
+        let back = page_foot(
+            ui,
+            "Back",
+            |ui| {
+                if let Some(a) = &starting {
+                    ui.add(egui::Spinner::new().color(SIGNAL));
+                    ui.label(RichText::new(format!("Starting {a} …")).color(DIM));
+                }
+                false
+            },
+            |ui| {
+                let text = if skirmish { "Start skirmish" } else { "Open lobby" };
+                if theme::primary(ui, text, 240.0, true).clicked() {
                     launch(skirmish, settings, state, net, hosted, content, msg);
                 }
                 if skirmish {
-                    let n = settings.host.bots.len();
-                    let text = match n {
+                    ui.add_space(10.0);
+                    let text = match settings.host.bots.len() {
                         0 => "Sandbox: no opponents".to_string(),
                         1 => "1 opponent".to_string(),
                         n => format!("{n} opponents, every one against everyone"),
                     };
-                    ui.label(RichText::new(text).color(DIM));
+                    ui.label(caps(text, 11.5).color(DIM));
                 }
-            });
-        });
+            },
+        );
+        if back {
+            *screen = MenuScreen::Main;
+        }
     });
     if save {
         settings.save();
@@ -961,44 +1046,40 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
     let (width, _) = page(ctx, 1100.0);
     let mut join: Option<String> = None;
     page_area(ctx, "join", width, |ui| {
-        ui.label(RichText::new("JOIN A GAME").size(36.0).strong().color(ACCENT));
-        ui.label(RichText::new("Games on your network appear on their own; for the internet, enter the host's address.").color(DIM));
-        ui.add_space(10.0);
-        panel(ui, width - 20.0, 300.0, |ui| {
-            ui.horizontal(|ui| {
-                section_title(ui, "ON YOUR NETWORK");
-                ui.add(egui::Spinner::new().size(12.0));
-                ui.label(RichText::new("searching").small().color(DIM));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if smooth(ui, true, egui::Button::new("🔄 Refresh").small()).clicked() {
-                        lan.refresh();
-                    }
-                });
+        page_head(ui, "Multiplayer", "Join a game", "Games on your network appear on their own; for the internet, enter the host's address.");
+        ui.add_space(22.0);
+        panel(ui, width - 38.0, 300.0, |ui| {
+            theme::section_with(ui, "01", "On your network", |ui| {
+                if theme::small_button(ui, "Refresh", PAPER).clicked() {
+                    lan.refresh();
+                }
+                ui.label(caps("searching", 11.0).color(FAINT));
+                ui.add(egui::Spinner::new().size(12.0).color(SIGNAL));
             });
             if let Some(e) = &lan.error {
                 ui.label(RichText::new(e).color(WARN));
             }
-            ui.separator();
             if lan.games.is_empty() {
-                ui.add_space(30.0);
+                ui.add_space(40.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No games found yet.").size(17.0).color(TEXT));
+                    ui.label(strong("No games found yet.", 18.0));
+                    ui.add_space(4.0);
                     ui.label(RichText::new("The host needs \"Visible on the local network\" switched on, and both computers on the same network.").small().color(DIM));
                 });
             } else {
-                egui::Grid::new("lan_games").num_columns(7).striped(true).spacing([18.0, 8.0]).min_col_width(40.0).show(ui, |ui| {
+                egui::Grid::new("lan_games").num_columns(7).spacing([22.0, 10.0]).min_col_width(40.0).show(ui, |ui| {
                     for h in ["Game", "Host", "Players", "System", "Status", "Ping", ""] {
-                        ui.label(RichText::new(h).small().color(DIM));
+                        ui.label(caps(h, 11.0).color(FAINT));
                     }
                     ui.end_row();
                     for g in &lan.games {
                         let i = &g.info;
                         let compatible = i.protocol == cc_protocol::PROTOCOL_VERSION && i.content_hash == content.0.hash;
                         let full = i.humans as usize >= i.max_players as usize;
-                        ui.label(RichText::new(&i.name).strong()).on_hover_text(g.addr.to_string());
+                        ui.label(strong(&i.name, 16.0)).on_hover_text(g.addr.to_string());
                         ui.label(if i.host.is_empty() { "—".to_string() } else { i.host.clone() });
                         let bots = if i.bots > 0 { format!(" + {} bot{}", i.bots, if i.bots == 1 { "" } else { "s" }) } else { String::new() };
-                        ui.label(format!("{}{} of {}", i.humans, bots, i.max_players))
+                        ui.label(mono(format!("{}{} / {}", i.humans, bots, i.max_players), 14.0))
                             .on_hover_text("Humans + computer opponents of all seats (a bot gives its seat to you)");
                         ui.label(i.size.label());
                         let (status, color) = if !compatible {
@@ -1010,9 +1091,9 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                         } else {
                             ("open", GOOD)
                         };
-                        ui.label(RichText::new(status).color(color));
-                        ui.label(format!("{:.0} ms", g.ping_ms));
-                        if smooth(ui, compatible && !i.in_match && !full, egui::Button::new("Join")).clicked() {
+                        theme::tag(ui, status, color);
+                        ui.label(mono(format!("{:.0} ms", g.ping_ms), 14.0).color(DIM));
+                        if smooth(ui, compatible && !i.in_match && !full, egui::Button::new("Join  →").min_size(vec2(84.0, 30.0))).clicked() {
                             join = Some(g.addr.to_string());
                         }
                         ui.end_row();
@@ -1020,14 +1101,17 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                 });
             }
         });
-        ui.add_space(8.0);
-        panel(ui, width - 20.0, 0.0, |ui| {
-            section_title(ui, "DIRECT CONNECT");
+        ui.add_space(12.0);
+        panel(ui, width - 38.0, 0.0, |ui| {
+            theme::section(ui, "02", "Direct connect");
             ui.horizontal(|ui| {
-                ui.label("Address");
-                let r = ui.add(egui::TextEdit::singleline(&mut settings.address).hint_text(format!("192.168.1.20:{}", cc_protocol::DEFAULT_PORT)).desired_width(260.0));
+                ui.label(label("Address"));
+                let r = theme::field(
+                    ui,
+                    egui::TextEdit::singleline(&mut settings.address).hint_text(format!("192.168.1.20:{}", cc_protocol::DEFAULT_PORT)).font(FontId::monospace(14.0)).desired_width(260.0),
+                );
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if smooth(ui, true, egui::Button::new("Join").min_size(egui::vec2(80.0, 24.0))).clicked() || enter {
+                if theme::button(ui, "Join  →", 90.0, 30.0).clicked() || enter {
                     let mut a = settings.address.trim().to_string();
                     if !a.is_empty() {
                         if !a.contains(':') {
@@ -1039,17 +1123,21 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                 ui.label(RichText::new(format!("port {} if left out", cc_protocol::DEFAULT_PORT)).small().color(DIM));
             });
             if !settings.recent.is_empty() {
+                ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Recent:").small().color(DIM));
+                    ui.label(label("Recent"));
+                    ui.add_space(4.0);
                     let mut forget = None;
                     for a in &settings.recent {
-                        if smooth(ui, true, egui::Button::new(a).small()).on_hover_text("Join again").clicked() {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        if smooth(ui, true, egui::Button::new(mono(a, 13.5)).min_size(vec2(0.0, 30.0))).on_hover_text("Join again").clicked() {
                             join = Some(a.clone());
                         }
-                        if smooth(ui, true, egui::Button::new(RichText::new("🗙").color(DIM)).small()).on_hover_text("Forget").clicked() {
+                        if theme::cross(ui, "Forget") {
                             forget = Some(a.clone());
                         }
-                        ui.add_space(6.0);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.add_space(10.0);
                     }
                     if let Some(f) = forget {
                         settings.recent.retain(|a| *a != f);
@@ -1058,20 +1146,27 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                 });
             }
         });
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if smooth(ui, true, egui::Button::new(RichText::new("Back").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
-                net.disconnect();
-                *screen = MenuScreen::Main;
-            }
-            if let NetStatus::Connecting(a) = &net.status {
-                ui.add(egui::Spinner::new());
-                ui.label(format!("Connecting to {a} …"));
-                if smooth(ui, true, egui::Button::new("Cancel")).clicked() {
+        let back = page_foot(
+            ui,
+            "Back",
+            |ui| {
+                let mut cancel = false;
+                if let NetStatus::Connecting(a) = &net.status {
+                    ui.add(egui::Spinner::new().color(SIGNAL));
+                    ui.label(RichText::new(format!("Connecting to {a} …")).color(DIM));
+                    cancel = theme::button(ui, "Cancel", 0.0, 30.0).clicked();
+                }
+                if cancel {
                     net.disconnect();
                 }
-            }
-        });
+                false
+            },
+            |_| {},
+        );
+        if back {
+            net.disconnect();
+            *screen = MenuScreen::Main;
+        }
     });
     if let Some(a) = join {
         settings.address = a.clone();
@@ -1096,8 +1191,8 @@ fn lobby_screen(
     let Some(ls) = lobby.state.as_ref() else {
         egui::Area::new("lobby_wait".into()).anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new());
-                ui.label("Waiting for the lobby …");
+                ui.add(egui::Spinner::new().color(SIGNAL));
+                ui.label(caps("Waiting for the lobby …", 13.0).color(DIM));
             });
         });
         return;
@@ -1108,171 +1203,184 @@ fn lobby_screen(
     page_area(ctx, "lobby", width, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new("LOBBY").size(36.0).strong().color(ACCENT));
-                ui.label(RichText::new(&net.server_name).color(DIM));
+                page_head(ui, "Lobby", &net.server_name, "Everyone picks a colour; the host sets up the system and starts the match.");
             });
-            if is_host && !hosted.skirmish
+            if is_host
+                && !hosted.skirmish
                 && let Some(port) = hosted.port()
             {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
                     let addr = lan_address().map(|ip| format!("{ip}:{port}")).unwrap_or_else(|| format!("port {port}"));
-                    if smooth(ui, true, egui::Button::new("Copy").small()).clicked() {
+                    if theme::button(ui, "Copy", 0.0, 30.0).clicked() {
                         ui.ctx().copy_text(addr.clone());
                     }
-                    ui.label(RichText::new(format!("Friends join with {addr}")).color(TEXT));
+                    theme::readout(ui, "Friends join with", |ui| {
+                        ui.label(mono(addr.clone(), 17.0).color(PAPER));
+                    });
                 });
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(22.0);
         two_columns(ui, wide, width, |ui, column, col| {
             if column == 0 {
-            // --- Players, bots and chat ---
-            panel(ui, col, if wide { 470.0 } else { 0.0 }, |ui| {
-                let humans = ls.players.iter().filter(|p| p.bot.is_none()).count();
-                let bots: Vec<&cc_protocol::LobbyPlayer> = ls.players.iter().filter(|p| p.bot.is_some()).collect();
-                section_title(ui, &format!("PLAYERS  {}/{}", ls.players.len(), ls.settings.max_players));
-                for p in ls.players.iter().filter(|p| p.bot.is_none()) {
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                        ui.painter().circle_filled(r.center(), 6.0, player_color32(p.color));
-                        let mut name = RichText::new(&p.name);
-                        if Some(p.id) == me {
-                            name = name.strong();
-                        }
-                        name_cell(ui, name);
-                        if p.id == ls.host {
-                            ui.label(RichText::new("host").small().color(ACCENT));
-                        } else if p.ready {
-                            ui.label(RichText::new("✔ ready").small().color(GOOD));
-                        } else {
-                            ui.label(RichText::new("not ready").small().color(DIM));
-                        }
-                        if is_host && Some(p.id) != me && smooth(ui, true, egui::Button::new("kick").small()).clicked() {
-                            net.send(ClientMsg::Lobby(LobbyCmd::Kick(p.id)));
-                        }
+                // --- Players, bots and chat ---
+                panel(ui, col, if wide { 492.0 } else { 0.0 }, |ui| {
+                    let humans = ls.players.iter().filter(|p| p.bot.is_none()).count();
+                    let bots: Vec<&cc_protocol::LobbyPlayer> = ls.players.iter().filter(|p| p.bot.is_some()).collect();
+                    theme::section_with(ui, "01", "Players", |ui| {
+                        ui.label(mono(format!("{} / {}", ls.players.len(), ls.settings.max_players), 13.0).color(DIM));
                     });
-                }
-                // Bots: the host edits them in place.
-                let mut list: Vec<BotConfig> = bots.iter().filter_map(|b| b.bot).collect();
-                let mut changed = false;
-                let mut remove = None;
-                for (i, b) in bots.iter().enumerate() {
-                    match bot_row(ui, ("lobby_bot", b.id), &b.name, b.color, &mut list[i], is_host) {
-                        BotEdit::Changed => changed = true,
-                        BotEdit::Remove => remove = Some(b.id),
-                        BotEdit::None => {}
+                    for p in ls.players.iter().filter(|p| p.bot.is_none()) {
+                        ui.horizontal(|ui| {
+                            theme::swatch(ui, player_color32(p.color));
+                            let name = if Some(p.id) == me { strong(&p.name, 16.0) } else { RichText::new(&p.name).color(PAPER) };
+                            name_cell(ui, name);
+                            if p.id == ls.host {
+                                theme::tag(ui, "host", SIGNAL);
+                            } else if p.ready {
+                                theme::tag(ui, "ready", GOOD);
+                            } else {
+                                theme::tag(ui, "not ready", FAINT);
+                            }
+                            if is_host && Some(p.id) != me && theme::small_button(ui, "kick", BAD).clicked() {
+                                net.send(ClientMsg::Lobby(LobbyCmd::Kick(p.id)));
+                            }
+                        });
                     }
-                }
-                if is_host {
-                    let room = (MatchSettings::MAX_PLAYERS as usize).saturating_sub(humans + list.len());
-                    changed |= bot_tools(ui, &mut list, room);
-                }
-                if let Some(id) = remove {
-                    net.send(ClientMsg::Lobby(LobbyCmd::Kick(id)));
-                } else if changed {
-                    settings.host.bots = list.clone();
-                    settings.save();
-                    net.send(ClientMsg::Lobby(LobbyCmd::Bots(list)));
-                }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label("Your colour");
-                    let mine = ls.players.iter().find(|p| Some(p.id) == me).map(|p| p.color).unwrap_or(settings.color);
-                    let taken: Vec<u8> = ls.players.iter().filter(|p| Some(p.id) != me).map(|p| p.color).collect();
-                    if let Some(c) = colour_picker(ui, mine, &taken) {
-                        settings.color = c;
+                    // Bots: the host edits them in place.
+                    let mut list: Vec<BotConfig> = bots.iter().filter_map(|b| b.bot).collect();
+                    let mut changed = false;
+                    let mut remove = None;
+                    for (i, b) in bots.iter().enumerate() {
+                        match bot_row(ui, ("lobby_bot", b.id), &b.name, b.color, &mut list[i], is_host) {
+                            BotEdit::Changed => changed = true,
+                            BotEdit::Remove => remove = Some(b.id),
+                            BotEdit::None => {}
+                        }
+                    }
+                    if is_host {
+                        let room = (MatchSettings::MAX_PLAYERS as usize).saturating_sub(humans + list.len());
+                        changed |= bot_tools(ui, &mut list, room);
+                    }
+                    if let Some(id) = remove {
+                        net.send(ClientMsg::Lobby(LobbyCmd::Kick(id)));
+                    } else if changed {
+                        settings.host.bots = list.clone();
                         settings.save();
-                        net.send(ClientMsg::Lobby(LobbyCmd::SetColor(c)));
+                        net.send(ClientMsg::Lobby(LobbyCmd::Bots(list)));
                     }
-                });
-                ui.separator();
-                egui::ScrollArea::vertical().max_height(130.0).stick_to_bottom(true).show(ui, |ui| {
-                    ui.set_min_width(col - 40.0);
-                    for line in &chat.lines {
-                        let text = &line.text;
-                        match line.from.and_then(|f| ls.players.iter().find(|p| p.id == f)) {
-                            Some(p) => {
-                                ui.label(RichText::new(format!("{}: {text}", p.name)).color(player_color32(p.color)));
-                            }
-                            None => {
-                                ui.label(RichText::new(text).italics().color(DIM));
-                            }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(label("Your colour"));
+                        ui.add_space(6.0);
+                        let mine = ls.players.iter().find(|p| Some(p.id) == me).map(|p| p.color).unwrap_or(settings.color);
+                        let taken: Vec<u8> = ls.players.iter().filter(|p| Some(p.id) != me).map(|p| p.color).collect();
+                        if let Some(c) = colour_picker(ui, mine, &taken) {
+                            settings.color = c;
+                            settings.save();
+                            net.send(ClientMsg::Lobby(LobbyCmd::SetColor(c)));
                         }
-                    }
-                });
-                let resp = ui.add(egui::TextEdit::singleline(&mut chat.input).hint_text("Chat …").desired_width(col - 40.0));
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !chat.input.trim().is_empty() {
-                    net.send(ClientMsg::Lobby(LobbyCmd::Chat(std::mem::take(&mut chat.input))));
-                    resp.request_focus();
-                }
-            });
-            } else {
-            // --- Star system ---
-            panel(ui, col, if wide { 470.0 } else { 0.0 }, |ui| {
-                section_title(ui, "STAR SYSTEM");
-                let players = ls.players.len().max(1);
-                let colors: Vec<u8> = ls.players.iter().map(|p| p.color).collect();
-                ui.horizontal_top(|ui| {
-                    system_preview(ui, preview, &ls.settings, players, &colors, 210.0);
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(20.0);
-                        summary(ui, ls);
-                        if is_host {
-                            ui.add_space(8.0);
-                            if smooth(ui, true, egui::Button::new("🎲  Randomize the system")).clicked() {
-                                let mut setup = settings.host.clone();
-                                randomize_system(&mut setup);
-                                let s = MatchSettings { seed: setup.seed, max_players: ls.settings.max_players, size: setup.size, abundance: setup.abundance, start: setup.start };
-                                net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
+                    });
+                    ui.add_space(14.0);
+                    theme::section(ui, "02", "Chat");
+                    egui::ScrollArea::vertical().max_height(130.0).stick_to_bottom(true).show(ui, |ui| {
+                        ui.set_min_width(col - 40.0);
+                        for line in &chat.lines {
+                            let text = &line.text;
+                            match line.from.and_then(|f| ls.players.iter().find(|p| p.id == f)) {
+                                Some(p) => {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        ui.label(RichText::new(format!("{}:", p.name)).family(theme::semibold()).color(player_color32(p.color)));
+                                        ui.label(RichText::new(text).color(PAPER));
+                                    });
+                                }
+                                None => {
+                                    ui.label(RichText::new(text).color(DIM));
+                                }
                             }
                         }
                     });
+                    let resp = theme::field(ui, egui::TextEdit::singleline(&mut chat.input).hint_text("Say something …").desired_width(col - 40.0));
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !chat.input.trim().is_empty() {
+                        net.send(ClientMsg::Lobby(LobbyCmd::Chat(std::mem::take(&mut chat.input))));
+                        resp.request_focus();
+                    }
                 });
-                ui.add_space(8.0);
-                let mut setup = HostSetup { size: ls.settings.size, abundance: ls.settings.abundance, start: ls.settings.start, seed: ls.settings.seed, ..settings.host.clone() };
-                let mut seats = ls.settings.max_players;
-                let min = ls.players.iter().filter(|p| p.bot.is_none()).count() as u8;
-                let seats_ref = (!hosted.skirmish).then_some((&mut seats, min.max(1)));
-                if system_settings(ui, &mut setup, &mut state.seed_text, is_host, seats_ref) && is_host {
-                    let s = MatchSettings { seed: setup.seed, max_players: seats, size: setup.size, abundance: setup.abundance, start: setup.start };
-                    net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
-                    settings.host.size = setup.size;
-                    settings.host.abundance = setup.abundance;
-                    settings.host.start = setup.start;
-                    settings.host.seed = setup.seed;
-                    settings.save();
-                }
-            });
+            } else {
+                // --- Star system ---
+                panel(ui, col, if wide { 492.0 } else { 0.0 }, |ui| {
+                    theme::section(ui, "03", "Star system");
+                    let players = ls.players.len().max(1);
+                    let colors: Vec<u8> = ls.players.iter().map(|p| p.color).collect();
+                    ui.horizontal_top(|ui| {
+                        system_preview(ui, preview, &ls.settings, players, &colors, 210.0);
+                        ui.add_space(14.0);
+                        ui.vertical(|ui| {
+                            ui.add_space(16.0);
+                            ui.label(strong(ls.settings.size.label(), 20.0));
+                            summary(ui, ls);
+                            if is_host {
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    let tip = "Random size, resources, start stock and seed";
+                                    if theme::dice(ui, tip) | theme::button(ui, "Randomize the system", 0.0, 30.0).on_hover_text(tip).clicked() {
+                                        let mut setup = settings.host.clone();
+                                        randomize_system(&mut setup);
+                                        let s = MatchSettings { seed: setup.seed, max_players: ls.settings.max_players, size: setup.size, abundance: setup.abundance, start: setup.start };
+                                        net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
+                                    }
+                                });
+                            }
+                        });
+                    });
+                    ui.add_space(12.0);
+                    let mut setup = HostSetup { size: ls.settings.size, abundance: ls.settings.abundance, start: ls.settings.start, seed: ls.settings.seed, ..settings.host.clone() };
+                    let mut seats = ls.settings.max_players;
+                    let min = ls.players.iter().filter(|p| p.bot.is_none()).count() as u8;
+                    let seats_ref = (!hosted.skirmish).then_some((&mut seats, min.max(1)));
+                    if system_settings(ui, &mut setup, &mut state.seed_text, is_host, seats_ref) && is_host {
+                        let s = MatchSettings { seed: setup.seed, max_players: seats, size: setup.size, abundance: setup.abundance, start: setup.start };
+                        net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
+                        settings.host.size = setup.size;
+                        settings.host.abundance = setup.abundance;
+                        settings.host.start = setup.start;
+                        settings.host.seed = setup.seed;
+                        settings.save();
+                    }
+                });
             }
         });
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if smooth(ui, true, egui::Button::new(RichText::new("Leave").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
-                net.disconnect();
-                hosted.stop();
-                *screen = MenuScreen::Main;
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let leave = page_foot(
+            ui,
+            "Leave",
+            |_| false,
+            |ui| {
                 if is_host {
                     let waiting: Vec<&str> = ls.players.iter().filter(|p| p.bot.is_none() && p.id != ls.host && !p.ready).map(|p| p.name.as_str()).collect();
-                    let start = smooth(ui, true, egui::Button::new(RichText::new("Start match  ▶").size(18.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(28, 110, 70)).min_size(egui::vec2(210.0, 40.0)));
-                    if start.clicked() {
+                    if theme::primary(ui, "Start match", 240.0, true).clicked() {
                         net.send(ClientMsg::Lobby(LobbyCmd::Start));
                     }
                     if !waiting.is_empty() {
+                        ui.add_space(10.0);
                         ui.label(RichText::new(format!("Not ready: {}", waiting.join(", "))).color(WARN));
                     }
                 } else {
                     let ready = ls.players.iter().find(|p| Some(p.id) == me).is_some_and(|p| p.ready);
-                    let (text, fill) = if ready { ("Not ready", PANEL) } else { ("Ready  ✔", Color32::from_rgb(28, 110, 70)) };
-                    if smooth(ui, true, egui::Button::new(RichText::new(text).size(18.0).strong()).fill(fill).min_size(egui::vec2(190.0, 40.0))).clicked() {
+                    let clicked = if ready { theme::button(ui, "Not ready", 200.0, 46.0).clicked() } else { theme::primary(ui, "Ready", 200.0, true).clicked() };
+                    if clicked {
                         net.send(ClientMsg::Lobby(LobbyCmd::SetReady(!ready)));
                     }
+                    ui.add_space(10.0);
                     ui.label(RichText::new("The host starts the match.").color(DIM));
                 }
-            });
-        });
+            },
+        );
+        if leave {
+            net.disconnect();
+            hosted.stop();
+            *screen = MenuScreen::Main;
+        }
     });
 }
 
@@ -1288,7 +1396,7 @@ fn summary(ui: &mut egui::Ui, ls: &LobbyState) {
     if open > 0 {
         text += &format!(", {open} open seat{}", if open == 1 { "" } else { "s" });
     }
-    ui.label(RichText::new(text).color(DIM));
+    ui.label(RichText::new(text).color(PAPER));
     if ls.players.len() < 2 {
         ui.label(RichText::new("Alone in the system: a sandbox without victory.").small().color(DIM));
     }
@@ -1296,24 +1404,48 @@ fn summary(ui: &mut egui::Ui, ls: &LobbyState) {
 
 pub fn loading_ui(mut contexts: EguiContexts, time: Res<Time>, mres: Res<MatchRes>) -> Result {
     let ctx = contexts.ctx_mut()?;
+    theme::shade(ctx, 0.85);
     egui::Area::new("loading".into()).anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
+        ui.set_width(460.0);
         ui.vertical_centered(|ui| {
-            let dots = ".".repeat(1 + (time.elapsed_secs() * 2.0) as usize % 3);
-            ui.label(RichText::new(format!("Charting the star system{dots}")).size(26.0).color(ACCENT));
-            if let Some(start) = &mres.start {
-                ui.add_space(14.0);
-                for p in &start.players {
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                        ui.painter().circle_filled(r.center(), 6.0, player_color32(p.color));
-                        ui.label(RichText::new(&p.name).color(TEXT));
-                        if let Some(b) = p.bot {
-                            ui.label(RichText::new(format!("{} · {}", b.difficulty.label(), b.style.label())).small().color(difficulty_color(b.difficulty)));
+            ui.label(label("Loading"));
+            ui.add_space(8.0);
+            ui.label(title("Charting the", 34.0));
+            ui.label(title("star system", 34.0).color(SIGNAL));
+            ui.add_space(18.0);
+            // An endless progress line: a signal segment sweeping over a hairline.
+            let (r, _) = ui.allocate_exact_size(vec2(360.0, 3.0), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(r, 0.0, LINE);
+            let t = (time.elapsed_secs() * 0.7).fract();
+            let seg = 90.0;
+            let x0 = r.left() - seg + (r.width() + seg) * t;
+            let bar = egui::Rect::from_min_max(pos2(x0.max(r.left()), r.top()), pos2((x0 + seg).min(r.right()), r.bottom()));
+            p.rect_filled(bar, 0.0, SIGNAL);
+            ui.ctx().request_repaint();
+        });
+        if let Some(start) = &mres.start {
+            ui.add_space(26.0);
+            theme::hairline(ui);
+            for p in &start.players {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    theme::swatch(ui, player_color32(p.color));
+                    ui.label(RichText::new(&p.name).family(theme::semibold()).color(PAPER));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| match p.bot {
+                        Some(b) => {
+                            ui.label(caps(b.style.label(), 11.0).color(DIM));
+                            ui.label(caps(b.difficulty.label(), 11.0).color(difficulty_color(b.difficulty)));
+                        }
+                        None => {
+                            ui.label(caps("human", 11.0).color(FAINT));
                         }
                     });
-                }
+                });
+                ui.add_space(4.0);
+                theme::hairline(ui);
             }
-        });
+        }
     });
     Ok(())
 }

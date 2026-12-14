@@ -16,14 +16,13 @@
   <!-- Favicon: Platzhalter-Planet. Eigenes Icon: <link rel="icon" href="img/shared/favicon.png"> -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='17' fill='%23ebe7df'/%3E%3Cellipse cx='32' cy='32' rx='29' ry='8' fill='none' stroke='%23fa8c28' stroke-width='3' transform='rotate(-22 32 32)'/%3E%3C/svg%3E">
 
-  <!-- Schriften: Archivo (Text + Überschriften, variable Breite) und IBM Plex Mono (Daten) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <!-- Alles kommt vom eigenen Server: keine Google Fonts, kein CDN (Datenschutz, läuft auch offline).
+       Schriften Archivo + IBM Plex Mono liegen in fonts/ und werden in css/style.css eingebunden. -->
+  <link rel="preload" href="fonts/Archivo.woff2" as="font" type="font/woff2" crossorigin>
 
   <!-- Bootstrap 5.3 (Raster, Navigation) + Bootstrap Icons (nur Plattform-/Social-Logos) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap-icons/bootstrap-icons.subset.css">
 
   <!-- Eigenes Stylesheet (immer als Letztes) -->
   <link rel="stylesheet" href="css/style.css">
@@ -79,7 +78,7 @@
       <div class="phead-copy">
         <nav class="crumbs" aria-label="Brotkrümelnavigation"><a href="index.html">Start</a><span>/</span><a href="erklaerung.html">Erklärung</a><span>/</span><span aria-current="page">Konzept</span></nav>
         <h1>Konzept</h1>
-        <p class="lead">Kurzer Einleitungstext zum Spielkonzept.</p>
+        <p class="lead">Vier Regeln bestimmen Cosmic Conflict – alles andere baut auf ihnen auf.</p>
       </div>
       <div class="model-view" data-model="command_center" data-spin="0.18" data-pitch="24"></div>
     </div>
@@ -94,7 +93,7 @@
   <div class="container">
     <div class="sec-head mb-0">
       <div class="sec-label"><span class="num">01</span>Die Idee</div>
-      <h2 class="sec-title">Der „Elevator Pitch“: das Spielkonzept in zwei, drei Sätzen.</h2>
+      <h2 class="sec-title">Jeder startet auf seinem eigenen Planeten. Der ganze Globus steckt voller Rohstoffe. Und wer das Sternsystem will, muss ihn verlassen.</h2>
     </div>
   </div>
 </section>
@@ -113,53 +112,53 @@
 
     <div class="split">
       <figure class="fig">
-        <div class="media r-43 bg-slot" data-bg="img/konzept/planet.jpg" role="img" aria-label="Eigener Planet"></div>
-        <figcaption><b>Abb. 01</b>Bildunterschrift</figcaption>
+        <div class="media r-43 bg-slot" data-bg="img/konzept/planet.jpg" role="img" aria-label="Heimatplanet im Gegenlicht der Sonne"></div>
+        <figcaption><b>Abb. 01</b>Ein Heimatplanet im Gegenlicht der Sonne</figcaption>
       </figure>
       <div>
         <span class="label"><span class="signal">02.1</span> Baustein</span>
         <h3>Ein Planet pro Spieler</h3>
-        <div class="prose"><p>Erklärung dieses Konzept-Bausteins.</p></div>
-        <ul class="ticks"><li>Detail 1</li><li>Detail 2</li></ul>
+        <div class="prose"><p>Die Heimatplaneten liegen auf einem Ring um die Sonne, alle gleich groß und gleich reich. Die neutralen Planeten dazwischen werden für einen Sektor erzeugt und in jeden Sektor kopiert – so hat jeder dieselbe Nachbarschaft.</p></div>
+        <ul class="ticks"><li>Heimatplaneten haben 60 m Radius, Einheiten sind 1 bis 3 m groß.</li><li>Das System entsteht aus dem Seed der Partie – auf dem Server und auf jedem Client identisch.</li></ul>
       </div>
     </div>
 
     <div class="split flip">
       <figure class="fig">
-        <div class="media r-43 bg-slot" data-bg="img/konzept/ressourcen.jpg" role="img" aria-label="Ressourcen"></div>
-        <figcaption><b>Abb. 02</b>Bildunterschrift</figcaption>
+        <div class="media r-43 bg-slot" data-bg="img/konzept/ressourcen.jpg" role="img" aria-label="Basis auf einem Wüstenplaneten mit Rohstoffvorkommen"></div>
+        <figcaption><b>Abb. 02</b>Basis auf einem Wüstenplaneten, Kristall- und Gasvorkommen rundherum</figcaption>
       </figure>
       <div>
         <span class="label"><span class="signal">02.2</span> Baustein</span>
         <h3>Ressourcen auf dem ganzen Globus</h3>
-        <div class="prose"><p>Erklärung dieses Konzept-Bausteins.</p></div>
-        <ul class="ticks"><li>Detail 1</li><li>Detail 2</li></ul>
+        <div class="prose"><p>Rund 50 Vorkommen liegen gleichmäßig über jeden Heimatplaneten verteilt, nicht nur um die Basis. Neben dem Start gibt es immer einen Grundstock aus drei Metall-, zwei Kristall- und einem Gasvorkommen.</p></div>
+        <ul class="ticks"><li>Ein Extraktor fördert 2,5 pro Sekunde, bis das Vorkommen leer ist.</li><li>Kommandozentrale und Außenposten liefern ein kleines Grundeinkommen – niemand bleibt stecken.</li></ul>
       </div>
     </div>
 
     <div class="split">
       <figure class="fig">
-        <div class="media r-43 bg-slot" data-bg="img/konzept/expansion.jpg" role="img" aria-label="Expansion"></div>
-        <figcaption><b>Abb. 03</b>Bildunterschrift</figcaption>
+        <div class="media r-43 bg-slot" data-bg="img/konzept/expansion.jpg" role="img" aria-label="Sternsystem mit Sonne und Planeten"></div>
+        <figcaption><b>Abb. 03</b>Das Sternsystem: die Sonne in der Mitte, Planeten im Ring</figcaption>
       </figure>
       <div>
         <span class="label"><span class="signal">02.3</span> Baustein</span>
         <h3>Expansion ins Sternsystem</h3>
-        <div class="prose"><p>Erklärung dieses Konzept-Bausteins.</p></div>
-        <ul class="ticks"><li>Detail 1</li><li>Detail 2</li></ul>
+        <div class="prose"><p>Neutrale Planeten sind reicher als der eigene und meist auf eine Ressource spezialisiert. Ein Kolonieschiff fliegt hin und gründet einen Außenposten – von dort aus bauen Drohnen wieder alles, was du brauchst.</p></div>
+        <ul class="ticks"><li>Systemgrößen Small bis Huge: ein bis sechs neutrale Planeten pro Spieler – wie viele, würfelt der Seed aus.</li><li>Ein Außenposten auf einem feindlichen Planeten ist der Weg zur Invasion.</li></ul>
       </div>
     </div>
 
     <div class="split flip">
       <figure class="fig">
-        <div class="media r-43 bg-slot" data-bg="img/konzept/sieg.jpg" role="img" aria-label="Sieg"></div>
-        <figcaption><b>Abb. 04</b>Bildunterschrift</figcaption>
+        <div class="media r-43 bg-slot" data-bg="img/konzept/sieg.jpg" role="img" aria-label="Angriff auf eine Heimatbasis"></div>
+        <figcaption><b>Abb. 04</b>Angriff auf eine Heimatbasis</figcaption>
       </figure>
       <div>
         <span class="label"><span class="signal">02.4</span> Baustein</span>
         <h3>Wie man gewinnt</h3>
-        <div class="prose"><p>Erklärung dieses Konzept-Bausteins.</p></div>
-        <ul class="ticks"><li>Detail 1</li><li>Detail 2</li></ul>
+        <div class="prose"><p>Wer weder Kommandozentrale noch Außenposten noch ein Kolonieschiff besitzt, ist besiegt. Der letzte Spieler gewinnt. Aufgeben und das Spiel verlassen zählen als Niederlage.</p></div>
+        <ul class="ticks"><li>Jeder gegen jeden – Teams und Allianzen sind geplant.</li><li>Ein Kolonieschiff in Reserve hält dich im Spiel, solange es fliegt.</li></ul>
       </div>
     </div>
   </div>
@@ -175,7 +174,7 @@
       <div class="sec-label"><span class="num">03</span>Wirtschaft</div>
       <div>
         <h2 class="sec-title">Drei Ressourcen.</h2>
-        <p class="lead">Ein Satz zur Wirtschaft im Spiel.</p>
+        <p class="lead">Drei Rohstoffe, drei Rollen. Was knapp ist, bestimmt, was du baust – und wohin du expandierst.</p>
       </div>
     </div>
     <div class="cols" style="--n: 3">
@@ -183,19 +182,19 @@
         <span class="num">03.1</span>
         <div class="model-view" data-model="deposit_metal" data-spin="0.25" data-pitch="26"></div>
         <h3>Metall</h3>
-        <p>Wofür wird die Ressource gebraucht, wo findet man sie?</p>
+        <p>Für fast alles: Gebäude, Fahrzeuge, Schiffe. Erzbrocken, die es auf jedem Planeten gibt.</p>
       </div>
       <div>
         <span class="num">03.2</span>
         <div class="model-view" data-model="deposit_crystal" data-spin="0.25" data-pitch="26"></div>
         <h3>Kristall</h3>
-        <p>Wofür wird die Ressource gebraucht, wo findet man sie?</p>
+        <p>Für fortgeschrittene Gebäude und Schiffe. Leuchtende Kristallhaufen, seltener als Metall.</p>
       </div>
       <div>
         <span class="num">03.3</span>
         <div class="model-view" data-model="deposit_gas" data-spin="0.25" data-pitch="26"></div>
         <h3>Gas</h3>
-        <p>Wofür wird die Ressource gebraucht, wo findet man sie?</p>
+        <p>Für schwere Einheiten und Kolonieschiffe. Am knappsten – oft der Grund, den Heimatplaneten zu verlassen.</p>
       </div>
     </div>
   </div>
@@ -207,8 +206,8 @@
      ================================================================ -->
 <section class="band bg-slot shade" data-bg="img/konzept/parallax.jpg">
   <div class="container">
-    <p class="quote">Ein Leitsatz, der das Konzept zusammenfasst.</p>
-    <p class="label mt-4 mb-0">— Designprinzip</p>
+    <p class="quote">Der ganze Planet gehört dir. Aber nur, solange du ihn verteidigen kannst.</p>
+    <p class="label mt-4 mb-0">— Leitgedanke</p>
   </div>
 </section>
 
@@ -222,18 +221,19 @@
       <div class="sec-label"><span class="num">04</span>Inspiration</div>
       <div>
         <h2 class="sec-title">Was ist anders?</h2>
-        <p class="lead">Ein Satz zur Inspiration für das Spiel.</p>
+        <p class="lead">Klassische Echtzeit-Strategie stand Pate: Basisbau, Rohstoffe, Armeen. Neu ist die Welt, auf der das alles passiert.</p>
       </div>
     </div>
     <div class="table-responsive">
       <table class="table tbl">
-        <thead><tr><th scope="col">Aspekt</th><th scope="col">Vorbild</th><th scope="col">Cosmic Conflict</th></tr></thead>
+        <thead><tr><th scope="col">Aspekt</th><th scope="col">Klassische Echtzeit-Strategie</th><th scope="col">Cosmic Conflict</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Spielfeld</th><td>–</td><td>–</td></tr>
-          <tr><th scope="row">Start</th><td>–</td><td>–</td></tr>
-          <tr><th scope="row">Ressourcen</th><td>–</td><td>–</td></tr>
-          <tr><th scope="row">Kampf</th><td>–</td><td>–</td></tr>
-          <tr><th scope="row">Sieg</th><td>–</td><td>–</td></tr>
+          <tr><th scope="row">Spielfeld</th><td>eine flache Karte</td><td>ein Sternsystem aus 3D-Planeten</td></tr>
+          <tr><th scope="row">Start</th><td>ein Startpunkt auf der gemeinsamen Karte</td><td>ein eigener Planet für jeden Spieler</td></tr>
+          <tr><th scope="row">Ressourcen</th><td>Felder rund um die Basis</td><td>über den ganzen Globus verteilt</td></tr>
+          <tr><th scope="row">Kampf</th><td>Boden und Luft</td><td>Boden, Orbit und freies All · Schadensarten gegen Rüstungsklassen</td></tr>
+          <tr><th scope="row">Expansion</th><td>eine zweite Basis auf derselben Karte</td><td>Kolonieschiffe zu anderen Planeten</td></tr>
+          <tr><th scope="row">Sieg</th><td>alle Gebäude zerstören</td><td>keine Kommandozentrale, kein Außenposten, kein Kolonieschiff mehr</td></tr>
         </tbody>
       </table>
     </div>
@@ -250,16 +250,16 @@
       <div class="sec-label"><span class="num">05</span>Welten</div>
       <div>
         <h2 class="sec-title">Planeten und Biome.</h2>
-        <p class="lead">Ein Satz zu den verschiedenen Planetentypen.</p>
+        <p class="lead">Der Typ eines Planeten hängt von seinem Abstand zur Sonne ab: Vulkan- und Felswelten ganz innen, dann Wüste und Toxisch, Terra und Dschungel, Eis – und ganz außen Gas- und Eisriesen, manche mit Ringen. Jeder Typ hat Vor- und Nachteile bei Wohnraum, Abbau, Bautempo und Bodeneinheiten. Meere aus Wasser, Eis, Lava oder Säure sind flach und begehbar.</p>
       </div>
     </div>
     <div class="row g-3">
-      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-1.jpg" role="img" aria-label="Biom Terra"></div><figcaption class="figcap"><b>05.1</b>Terra</figcaption></figure>
-      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-2.jpg" role="img" aria-label="Biom Dschungel"></div><figcaption class="figcap"><b>05.2</b>Dschungel</figcaption></figure>
-      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-3.jpg" role="img" aria-label="Biom Wüste"></div><figcaption class="figcap"><b>05.3</b>Wüste</figcaption></figure>
-      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-4.jpg" role="img" aria-label="Biom Eis"></div><figcaption class="figcap"><b>05.4</b>Eis</figcaption></figure>
-      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-5.jpg" role="img" aria-label="Biom Vulkan"></div><figcaption class="figcap"><b>05.5</b>Vulkan</figcaption></figure>
-      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-6.jpg" role="img" aria-label="Biom Toxisch"></div><figcaption class="figcap"><b>05.6</b>Toxisch</figcaption></figure>
+      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-1.jpg" role="img" aria-label="Biom Terra" data-zoomable></div><figcaption class="figcap"><b>05.1</b>Terra · Meere und Kontinente</figcaption></figure>
+      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-2.jpg" role="img" aria-label="Biom Dschungel" data-zoomable></div><figcaption class="figcap"><b>05.2</b>Dschungel · grün, mit Seen</figcaption></figure>
+      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-3.jpg" role="img" aria-label="Biom Wüste" data-zoomable></div><figcaption class="figcap"><b>05.3</b>Wüste · Dünen und Felsen</figcaption></figure>
+      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-4.jpg" role="img" aria-label="Biom Eis" data-zoomable></div><figcaption class="figcap"><b>05.4</b>Eis · gefrorene Meere</figcaption></figure>
+      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-5.jpg" role="img" aria-label="Biom Vulkan" data-zoomable></div><figcaption class="figcap"><b>05.5</b>Vulkan · glühende Lavaspalten</figcaption></figure>
+      <figure class="col-6 col-lg-4 m-0"><div class="media r-43 bg-slot" data-bg="img/konzept/biom-6.jpg" role="img" aria-label="Biom Toxisch" data-zoomable></div><figcaption class="figcap"><b>05.6</b>Toxisch · leuchtende Säureseen</figcaption></figure>
     </div>
   </div>
 </section>
@@ -272,7 +272,7 @@
   <div class="container">
     <div class="row g-4">
       <div class="col-lg-5">
-        <p class="dim mb-0" style="max-width: 24em">Ein Satz über das Spiel – zum Beispiel euer Slogan.</p>
+        <p class="dim mb-0" style="max-width: 24em">Echtzeit-Strategie im All: Jeder startet auf seinem eigenen Planeten. Ein Schulprojekt, gebaut mit Rust und Bevy.</p>
       </div>
       <div class="col-6 col-md-3 col-lg-2 offset-lg-1">
         <h2 class="footer-title">Spiel</h2>
@@ -291,34 +291,34 @@
         <ul class="footer-links">
           <li><a href="community.html">Community</a></li>
           <li><a href="team.html">Team</a></li>
-          <li><a href="#">Kontakt</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Kontakt</a></li>
         </ul>
       </div>
       <div class="col-6 col-md-3 col-lg-2">
         <h2 class="footer-title">Kanäle</h2>
         <ul class="footer-links">
-          <li><a href="#">Discord</a></li>
-          <li><a href="#">GitHub</a></li>
-          <li><a href="#">YouTube</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict">GitHub</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Issues</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md">Devlog</a></li>
         </ul>
       </div>
     </div>
     <svg class="wordmark" viewBox="0 0 1000 96" aria-hidden="true" focusable="false"><text x="0" y="92" textLength="1000" lengthAdjust="spacingAndGlyphs">COSMIC CONFLICT</text></svg>
     <div class="footer-bottom">
-      <span>&copy; <span data-year>2026</span> Cosmic Conflict · [Team / Schule]</span>
+      <span>&copy; <span data-year>2026</span> Cosmic Conflict · Schulprojekt SYP · GPL-3.0</span>
       <span>3D-Modelle aus dem Spiel, in Echtzeit gerendert</span>
       <span><a href="#">Impressum</a> · <a href="#">Datenschutz</a></span>
     </div>
   </div>
 </footer>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
 <script src="js/main.js"></script>
 <!-- 3D-Modelle (three.js) -->
 <script type="importmap">
   { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      "three": "./vendor/three/three.module.min.js",
+      "three/addons/": "./vendor/three/addons/"
   } }
 </script>
 <script type="module" src="js/showroom.js"></script>

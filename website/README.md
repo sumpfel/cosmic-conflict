@@ -13,8 +13,10 @@ cd website
 python3 -m http.server 8000     # → http://localhost:8000
 ```
 
-Bootstrap, three.js und die Schriften (Archivo, IBM Plex Mono) kommen per CDN – ohne Internet
-fehlen sie.
+Alles liegt auf dem eigenen Server: die Schriften in `fonts/`, Bootstrap, Bootstrap Icons
+(verkleinert auf die benutzten Symbole) und three.js in `vendor/`. Die Seite lädt nichts von
+fremden Servern (kein Google Fonts, kein CDN – gut für den Datenschutz) und läuft auch offline,
+etwa bei einer Präsentation ohne Internet.
 
 ## Aufbau
 
@@ -29,12 +31,15 @@ website/
 ├── hosting.html          └─ Hosting        ┘
 ├── community.html      Community
 ├── team.html           Team
-├── css/style.css       eigenes Stylesheet (Farben & Schriften ganz oben unter :root)
-├── js/main.js          Bild-Slots, Jahr im Footer
+├── css/style.css       eigenes Stylesheet (Schriften, Farben unter :root)
+├── js/main.js          Bild-Slots, Jahr im Footer, Bildansicht (Lightbox)
 ├── js/showroom.js      3D-Ansichten (three.js)
 ├── assets/3d/          Modelle, Texturen, manifest.json – ERZEUGT, nicht von Hand ändern
 ├── tools/sync_assets.py  kopiert die Modelle aus dem Spiel nach assets/3d/
-└── img/                eigene Bilder → Liste aller Bildplätze in img/README.md
+├── tools/make_images.py  macht aus Screenshots des Spiels die Bilder in img/
+├── fonts/              Archivo + IBM Plex Mono (WOFF2, SIL OFL 1.1)
+├── vendor/             Bootstrap 5.3.3, Bootstrap Icons 1.11.3, three.js 0.170 (je mit LICENSE)
+└── img/                Bilder → img/README.md
 ```
 
 Navigation und Footer stehen in **jeder** HTML-Datei. Wer dort etwas ändert, muss die Änderung
@@ -64,7 +69,10 @@ Monospace für Daten und genau eine Signalfarbe (`--signal`, Orange = Spielerfar
 - Datei mit genau diesem Namen in den Ordner legen → wird automatisch angezeigt.
 - Fehlt sie, sieht man eine Schraffur und den Dateinamen. Alle Hinweise ausblenden:
   `<body class="… hide-slot-labels">`.
-- Alle 84 Bildplätze mit empfohlenen Größen: [img/README.md](img/README.md).
+- Fast alle Bilder sind Aufnahmen aus dem Spiel, erzeugt mit `tools/make_images.py`; was noch
+  fehlt (Team-Fotos) und die empfohlenen Größen: [img/README.md](img/README.md).
+- Großansicht per Klick: alles in einer `gallery` und jedes Bild mit `data-zoomable`.
+  Bildunterschrift dort: `data-caption="…"` (sonst das `aria-label`).
 - Seitenverhältnis: `r-video` (16:9), `r-wide` (21:9), `r-43`, `r-square`, `r-portrait` (4:5).
 - Abdunkeln für Text darauf: `shade`, `shade-left`, `shade-head`, `shade-foot`.
 
@@ -119,7 +127,9 @@ Ganz oben in `css/style.css` unter `:root` – z. B. `--signal` (Orange), `--ink
 
 ## Vor dem Veröffentlichen
 
-- Alle `href="#"` durch echte Links ersetzen (Downloads, Social Media, Impressum, Datenschutz).
+- Impressum und Datenschutz verlinken (noch `href="#"`); fertige Downloads auf der
+  Download-Seite eintragen, sobald es Builds gibt; Discord / YouTube auf der Community-Seite
+  verlinken, sobald es sie gibt; Team-Seite: Namen, Rollen, Fotos.
 - In Österreich braucht eine öffentliche Website ein Impressum (Offenlegung nach § 25 MedienG).
 - `img/shared/og-image.jpg` ist das Vorschaubild beim Teilen in Discord, WhatsApp usw.
 - `assets/3d/` (~20 MB) muss mit hochgeladen werden, sonst fehlen die Modelle.

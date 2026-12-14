@@ -143,8 +143,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @locatio
         let t = t0 + (f32(i) + 0.5) * dt;
         let p = cam + rd * t;
         let h = max(length(p) - radius, -pp.shape.x);
-        let dr = exp(-h / h_r) * dt;
-        let dm = exp(-h / h_m) * dt;
+        let dr = exp(-h / h_r) * dt * pp.view.x;
+        let dm = exp(-h / h_m) * dt * pp.view.x;
         od += vec2<f32>(dr, dm) * 0.5;
         let behind_cloud = select(1.0, 1.0 - cloud_alpha, t > t_cloud);
         if (t <= t_cloud) {

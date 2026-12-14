@@ -1,5 +1,12 @@
-//! In-game HUD: resources, planet list, selection panel with build / train / research commands
-//! and unit stats, the research tree window, notices, box selection and the end-of-match screen.
+//! In-game HUD: resources, camera buttons, selection panel with build / train / research
+//! commands and unit stats, the research tree window, notices, box selection, planet labels and
+//! the end-of-match screen.
+//!
+//! Who holds which planet is strategic information: the HUD never lists it. Planet labels show
+//! only your own presence; you find the others by going there and looking.
+//!
+//! The look follows the website (see `theme`): a readout bar at the top, panels with crop marks,
+//! monospace capitals for labels and numbers, orange for what you can do or are doing.
 
 use std::collections::BTreeMap;
 
@@ -9,15 +16,15 @@ use cc_core::content::{ArmorClass, Aura, BuildGroup, ContentDb, Cost, Sensors, W
 use cc_core::research::{self, TechField, TechKind};
 use cc_core::Res as Kind;
 use cc_protocol::{ClientMsg, EntityId, GameCommand, LobbyCmd, MAX_RESEARCH_QUEUE, NO_PLANET};
-use egui::{Align2, Color32, RichText};
+use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
 
-use super::{smooth, smooth_select};
 use super::settings_window::SettingsWindow;
-use super::{ACCENT, BAD, DIM, GOOD, panel_frame, player_color32, res_color};
+use super::theme::{self, BAR_H, DIM, FAINT, INK, INK_2, INK_3, LINE, LINE_2, PANEL, PAPER, SIGNAL, TILE_W, TileInfo, WARN, caps, label, mono, strong, title};
+use super::{BAD, GOOD, player_color32, res_color};
 use crate::audio::{Sfx, Sound};
 use crate::game::camera::OrbitCam;
 use crate::game::first_person::{FirstPerson, FlightMode, Mode as FpMode};
-use crate::game::input::{Drag, Placement, SENSOR_COLORS, Selection, my_builders, sensor_ranges};
+use crate::game::input::{Drag, Placement, PlanetHover, SENSOR_COLORS, Selection, label_anchor, my_builders, sensor_ranges};
 use crate::game::world::ClientWorld;
 use crate::net::{ChatLine, ChatLog, HostedServer, MatchRes, Net, Notices};
 use crate::{AppState, Content, MenuScreen};
@@ -37,22 +44,26 @@ pub struct HudState {
 
 /// Seconds a chat line stays visible while the chat is closed.
 const CHAT_FADE: f64 = 10.0;
-const CHAT_WIDTH: f32 = 300.0;
+const CHAT_WIDTH: f32 = 320.0;
 const CHAT_RECENT: usize = 6;
+/// Width of the selection panel's content.
+const SEL_W: f32 = 624.0;
+/// Width of the bars in the selection panel.
+const BAR_W: f32 = 300.0;
 
 fn chat_line(ui: &mut egui::Ui, world: &ClientWorld, line: &ChatLine, alpha: f32, backdrop: bool) {
     use egui::text::{LayoutJob, TextFormat};
-    let font = egui::FontId::proportional(14.0);
-    let background = if backdrop { Color32::from_black_alpha((150.0 * alpha) as u8) } else { Color32::TRANSPARENT };
-    let fmt = |color: Color32, italics: bool| TextFormat { font_id: font.clone(), color: color.gamma_multiply(alpha), background, italics, ..Default::default() };
+    let background = if backdrop { INK.gamma_multiply(0.82 * alpha) } else { Color32::TRANSPARENT };
+    let fmt = |font: FontId, color: Color32| TextFormat { font_id: font, color: color.gamma_multiply(alpha), background, expand_bg: 3.0, ..Default::default() };
     let mut job = LayoutJob::default();
     match line.from {
         Some(f) => {
-            job.append(&format!("{}: ", world.name_of(f)), 0.0, fmt(player_color32(world.color_of(f)), false));
-            job.append(&line.text, 0.0, fmt(Color32::WHITE, false));
+            job.append(&format!("{} ", world.name_of(f)), 0.0, fmt(FontId::new(14.5, theme::semibold()), player_color32(world.color_of(f))));
+            job.append(&line.text, 0.0, fmt(FontId::proportional(14.5), PAPER));
         }
-        None => job.append(&line.text, 0.0, fmt(DIM, true)),
+        None => job.append(&line.text, 0.0, fmt(FontId::proportional(14.0), DIM)),
     }
+    job.wrap.max_width = CHAT_WIDTH;
     ui.label(job);
 }
 
@@ -72,9 +83,10 @@ fn chat_ui(ctx: &egui::Context, world: &ClientWorld, chat: &mut ChatLog, hud: &m
         hud.chat_focus = true;
     }
     let open = hud.chat_open;
-    egui::Area::new("chat".into()).anchor(Align2::LEFT_BOTTOM, egui::vec2(10.0, -10.0)).interactable(open).show(ctx, |ui| {
+    egui::Area::new("chat".into()).anchor(Align2::LEFT_BOTTOM, vec2(12.0, -12.0)).interactable(open).show(ctx, |ui| {
         if !open {
             ui.set_width(CHAT_WIDTH);
+            ui.spacing_mut().item_spacing.y = 5.0;
             let start = chat.lines.len().saturating_sub(CHAT_RECENT);
             for line in chat.lines[start..].iter().filter(|l| now - l.at < CHAT_FADE) {
                 let alpha = (CHAT_FADE - (now - line.at)).clamp(0.0, 1.0) as f32;
@@ -82,14 +94,16 @@ fn chat_ui(ctx: &egui::Context, world: &ClientWorld, chat: &mut ChatLog, hud: &m
             }
             return;
         }
-        panel_frame().show(ui, |ui| {
+        theme::hud_panel(ui, |ui| {
             ui.set_width(CHAT_WIDTH);
+            theme::section(ui, "", "Chat");
             egui::ScrollArea::vertical().max_height(220.0).stick_to_bottom(true).show(ui, |ui| {
                 for line in &chat.lines {
                     chat_line(ui, world, line, 1.0, false);
                 }
             });
-            let resp = ui.add(egui::TextEdit::singleline(&mut chat.input).hint_text("Message to everyone …").desired_width(f32::INFINITY));
+            ui.add_space(4.0);
+            let resp = theme::field(ui, egui::TextEdit::singleline(&mut chat.input).hint_text("Message to everyone …").desired_width(f32::INFINITY));
             if hud.chat_focus {
                 resp.request_focus();
                 hud.chat_focus = false;
@@ -99,7 +113,8 @@ fn chat_ui(ctx: &egui::Context, world: &ClientWorld, chat: &mut ChatLog, hud: &m
                 }
                 hud.chat_open = false;
             }
-            ui.label(RichText::new("Enter: send · Esc: close").small().color(DIM));
+            ui.add_space(2.0);
+            theme::keys(ui, &[("Enter", "send"), ("Esc", "close")]);
         });
     });
 }
@@ -186,12 +201,8 @@ fn tech_tooltip(content: &ContentDb, tech: TechKind) -> String {
     s
 }
 
-fn armor_text(class: ArmorClass, armor: f32, shield: f32, regen: f32) -> String {
-    let mut s = format!("Armour: {} {:.0}", class.label(), armor);
-    if shield > 0.0 {
-        s.push_str(&format!(" · Shield {:.0} (+{:.0}/s)", shield, regen));
-    }
-    s
+fn armor_text(class: ArmorClass, armor: f32) -> String {
+    format!("{} {:.0}", class.label(), armor)
 }
 
 fn weapon_text(w: &Weapon) -> String {
@@ -200,25 +211,12 @@ fn weapon_text(w: &Weapon) -> String {
         (true, false) => "ground",
         _ => "ships",
     };
-    let mut s = format!("{} weapon: {:.0} damage every {:.1} s, range {:.0} m", w.kind.label(), w.damage, w.cooldown, w.range);
+    let mut s = format!("{} · {:.0} damage every {:.1} s · range {:.0} m", w.kind.label(), w.damage, w.cooldown, w.range);
     if w.splash > 0.0 {
-        s.push_str(&format!(", splash {:.1} m", w.splash));
+        s.push_str(&format!(" · splash {:.1} m", w.splash));
     }
-    s.push_str(&format!(" — hits {hits}"));
+    s.push_str(&format!(" · hits {hits}"));
     s
-}
-
-fn sensor_line(ui: &mut egui::Ui, s: &Sensors) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        ui.label(RichText::new("Sensors:").small());
-        for ((name, c), range) in SENSOR_COLORS.iter().zip(sensor_ranges(s)) {
-            if range > 0.0 {
-                let col = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
-                ui.label(RichText::new(format!("{name} {range:.0} m")).small().color(col));
-            }
-        }
-    });
 }
 
 fn aura_text(a: &Aura) -> String {
@@ -229,7 +227,40 @@ fn aura_text(a: &Aura) -> String {
     if a.repair > 0.0 {
         parts.push(format!("repairs {:.0} hp/s", a.repair));
     }
-    format!("Field: {} for own units and buildings within {:.0} m", parts.join(", "), a.radius)
+    format!("{} for own units and buildings within {:.0} m", parts.join(", "), a.radius)
+}
+
+/// A row of the stats table (website `.spec`): a small label and a value.
+fn spec_row(ui: &mut egui::Ui, name: &str, value: RichText) {
+    ui.allocate_ui_with_layout(vec2(82.0, 18.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_width(82.0);
+        ui.label(caps(name, 10.5).color(FAINT));
+    });
+    ui.add(egui::Label::new(value.size(13.5)).wrap());
+    ui.end_row();
+}
+
+/// The stats table of a unit or building.
+fn spec_table(ui: &mut egui::Ui, id: &str, rows: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(4.0);
+    egui::Grid::new(id).num_columns(2).spacing([8.0, 3.0]).max_col_width(SEL_W - 100.0).show(ui, rows);
+}
+
+fn sensor_value(ui: &mut egui::Ui, s: &Sensors) {
+    ui.allocate_ui_with_layout(vec2(82.0, 18.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_width(82.0);
+        ui.label(caps("Sensors", 10.5).color(FAINT));
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        for ((name, c), range) in SENSOR_COLORS.iter().zip(sensor_ranges(s)) {
+            if range > 0.0 {
+                let col = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
+                ui.label(mono(format!("{} {range:.0} m", name.to_lowercase()), 12.5).color(col));
+            }
+        }
+    });
+    ui.end_row();
 }
 
 /// Why I cannot use something that needs these techs (first missing one).
@@ -237,44 +268,68 @@ fn missing_tech(world: &ClientWorld, content: &ContentDb, techs: &[TechKind]) ->
     techs.iter().find(|t| !world.has_tech(**t)).map(|t| format!("Requires research: {}.", content.tech(*t).name))
 }
 
-fn cost_text(ui: &mut egui::Ui, cost: &Cost, stock: [f32; 3]) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        for r in Kind::ALL {
-            let v = cost.get(r);
-            if v > 0.0 {
-                let c = if stock[r.idx()] >= v { res_color(r) } else { BAD };
-                ui.label(RichText::new(format!("{} {}", &r.label()[..1], v as u32)).small().color(c));
-            }
-        }
-    });
+/// The price of something, one part per resource, red where the stock is short.
+fn cost_parts(cost: &Cost, stock: [f32; 3]) -> Vec<(String, Color32)> {
+    Kind::ALL
+        .iter()
+        .filter(|r| cost.get(**r) > 0.0)
+        .map(|r| {
+            let v = cost.get(*r);
+            (format!("{}{}", &r.label()[..1], v as u32), if stock[r.idx()] >= v { res_color(*r) } else { BAD })
+        })
+        .collect()
 }
 
 fn affordable(cost: &Cost, stock: [f32; 3]) -> bool {
     Kind::ALL.iter().all(|r| stock[r.idx()] >= cost.get(*r))
 }
 
-fn bar(ui: &mut egui::Ui, frac: f32, color: Color32, width: f32, text: String) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 16.0), egui::Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(rect, 3.0, Color32::from_rgb(20, 26, 38));
-    let mut fill = rect;
-    fill.set_width(rect.width() * frac.clamp(0.0, 1.0));
-    p.rect_filled(fill, 3.0, color);
-    p.text(rect.center(), Align2::CENTER_CENTER, text, egui::FontId::proportional(12.0), Color32::WHITE);
+/// The head of the selection panel: what it is and where, then the name; a tag on the right.
+fn selection_head(ui: &mut egui::Ui, kicker: String, name: &str, right: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(caps(kicker, 11.0).color(FAINT));
+            ui.label(strong(name, 22.0));
+        });
+        ui.with_layout(Layout::right_to_left(Align::Min), right);
+    });
+    ui.add_space(4.0);
+}
+
+/// A group label inside the selection panel.
+fn group_label(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(6.0);
+    ui.label(caps(text, 11.0).color(DIM));
+    ui.add_space(1.0);
+}
+
+/// The colour of a notice line, by what it says (the same rules choose its sound).
+fn notice_color(text: &str) -> Color32 {
+    if text.ends_with("complete.") || text.contains("founded") {
+        GOOD
+    } else if text.ends_with("ready.") {
+        SIGNAL
+    } else if text.ends_with("destroyed.") {
+        BAD
+    } else {
+        WARN
+    }
 }
 
 // ------------------------------------------------------------------------------ research tree
 
-const RESEARCHING: Color32 = Color32::from_rgb(200, 150, 255);
 const NODE_W: f32 = 178.0;
-const NODE_H: f32 = 40.0;
+const NODE_H: f32 = 42.0;
 /// Horizontal distance between tiers (the gap holds the connectors).
 const TIER_W: f32 = 240.0;
-const ROW_H: f32 = 50.0;
-const LANE_GAP: f32 = 16.0;
-const LANE_LABEL_W: f32 = 96.0;
-const HEADER_H: f32 = 26.0;
+const ROW_H: f32 = 52.0;
+const LANE_GAP: f32 = 14.0;
+const LANE_LABEL_W: f32 = 112.0;
+const HEADER_H: f32 = 28.0;
+/// Fill of a tech being researched (dark signal).
+const RUNNING_FILL: Color32 = Color32::from_rgb(46, 30, 14);
+const DONE_FILL: Color32 = Color32::from_rgb(24, 34, 26);
 
 /// Node positions of the research tree: tiers from left to right, one lane per field; inside a
 /// lane each tech sits near the row of its prerequisites so the paths stay short and straight.
@@ -335,10 +390,10 @@ fn tree_layout(content: &ContentDb) -> TreeLayout {
 /// Paints text segments one after another; returns the end x.
 fn paint_segments(p: &egui::Painter, mut at: egui::Pos2, parts: &[(String, Color32)], size: f32) -> f32 {
     for (text, color) in parts {
-        let g = p.layout_no_wrap(text.clone(), egui::FontId::proportional(size), *color);
+        let g = theme::text_galley(p, text, FontId::monospace(size), 0.0);
         let w = g.size().x;
         p.galley(at, g, *color);
-        at.x += w + 5.0;
+        at.x += w + 7.0;
     }
     at.x
 }
@@ -371,16 +426,25 @@ fn research_tree(
     }
     let p = ui.painter().clone();
 
-    // Lanes and tier headers.
+    // Lanes (hairlines between them) and tier headers.
     for (i, (field, top, bottom)) in tree.lanes.iter().enumerate() {
-        let band = egui::Rect::from_min_max(egui::pos2(rect.left(), top + o.y - 4.0), egui::pos2(rect.right(), bottom + o.y + 4.0));
-        p.rect_filled(band, 6.0, if i % 2 == 0 { Color32::from_rgba_unmultiplied(255, 255, 255, 6) } else { Color32::from_rgba_unmultiplied(0, 0, 0, 30) });
-        p.text(egui::pos2(rect.left() + 8.0, (top + bottom) / 2.0 + o.y), Align2::LEFT_CENTER, field.label().to_uppercase(), egui::FontId::proportional(13.0), ACCENT);
+        let band = egui::Rect::from_min_max(egui::pos2(rect.left(), top + o.y - LANE_GAP / 2.0), egui::pos2(rect.right(), bottom + o.y + LANE_GAP / 2.0));
+        if i % 2 == 0 {
+            p.rect_filled(band, 0.0, Color32::from_rgba_unmultiplied(235, 231, 223, 5));
+        }
+        p.hline(band.x_range(), band.top(), Stroke::new(1.0, LINE));
+        let y = (top + bottom) / 2.0 + o.y;
+        let num = theme::caps_galley(&p, &format!("{:02}", i + 1), 11.0);
+        let num_w = num.size().x;
+        p.galley(egui::pos2(rect.left() + 8.0, y - num.size().y / 2.0), num, SIGNAL);
+        let name = theme::caps_galley(&p, field.label(), 11.5);
+        p.galley(egui::pos2(rect.left() + 14.0 + num_w, y - name.size().y / 2.0), name, DIM);
     }
     for tier in 1..=tree.tiers {
-        let x = rect.left() + LANE_LABEL_W + (tier - 1) as f32 * TIER_W + NODE_W / 2.0;
-        let label = ["I", "II", "III", "IV", "V", "VI"].get(tier as usize - 1).copied().unwrap_or("?");
-        p.text(egui::pos2(x, rect.top() + 4.0), Align2::CENTER_TOP, format!("TIER {label}"), egui::FontId::proportional(12.0), DIM);
+        let x = rect.left() + LANE_LABEL_W + (tier - 1) as f32 * TIER_W;
+        let roman = ["I", "II", "III", "IV", "V", "VI"].get(tier as usize - 1).copied().unwrap_or("?");
+        let g = theme::caps_galley(&p, &format!("Tier {roman}"), 11.0);
+        p.galley(egui::pos2(x, rect.top() + 4.0), g, FAINT);
     }
 
     // Paths: prerequisite (right edge) → tech (left edge).
@@ -397,17 +461,17 @@ fn research_tree(
                 continue;
             }
             let color = match (&states[r], &states[t]) {
-                (TechState::Done, TechState::Done) => Color32::from_rgb(60, 130, 80),
-                (TechState::Done, _) => Color32::from_rgb(130, 150, 185),
-                _ => Color32::from_rgb(62, 68, 82),
+                (TechState::Done, TechState::Done) => GOOD.gamma_multiply(0.45),
+                (TechState::Done, _) => DIM.gamma_multiply(0.8),
+                _ => LINE_2,
             };
-            p.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, egui::Stroke::new(1.6, color)));
-            p.circle_filled(b, 3.0, color);
+            p.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, egui::Stroke::new(1.4, color)));
+            p.rect_filled(egui::Rect::from_center_size(b, egui::vec2(4.0, 4.0)), 0.0, color);
         }
     }
     for pts in highlighted {
-        p.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, egui::Stroke::new(3.0, ACCENT)));
-        p.circle_filled(pts[3], 4.0, ACCENT);
+        p.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, egui::Stroke::new(2.5, SIGNAL)));
+        p.rect_filled(egui::Rect::from_center_size(pts[3], egui::vec2(6.0, 6.0)), 0.0, SIGNAL);
     }
 
     // Nodes.
@@ -415,50 +479,49 @@ fn research_tree(
     for t in 0..n {
         let r = node(t);
         let def = content.tech(t as TechKind);
+        let hot = hovered == Some(t);
         let (fill, stroke, text) = match &states[t] {
-            TechState::Done => (Color32::from_rgb(22, 50, 34), GOOD, Color32::from_rgb(200, 240, 210)),
-            TechState::Running(_) => (Color32::from_rgb(40, 28, 62), RESEARCHING, Color32::WHITE),
-            TechState::Queued => (Color32::from_rgb(32, 26, 46), RESEARCHING.gamma_multiply(0.6), Color32::WHITE),
-            TechState::Available(_) => (Color32::from_rgb(22, 34, 54), ACCENT, Color32::WHITE),
-            TechState::Locked(_) => (Color32::from_rgb(20, 22, 28), Color32::from_rgb(58, 62, 72), DIM),
+            TechState::Done => (DONE_FILL, GOOD.gamma_multiply(0.7), PAPER),
+            TechState::Running(_) => (RUNNING_FILL, SIGNAL, PAPER),
+            TechState::Queued => (INK_3, SIGNAL.gamma_multiply(0.55), PAPER),
+            TechState::Available(_) => (INK_3, if hot { PAPER } else { LINE_2 }, PAPER),
+            TechState::Locked(_) => (INK, LINE, DIM),
         };
-        let width = if path[t] || hovered == Some(t) { 2.5 } else { 1.2 };
-        p.rect_filled(r, 6.0, fill);
-        p.rect_stroke(r, 6.0, egui::Stroke::new(width, if path[t] { ACCENT } else { stroke }), egui::StrokeKind::Inside);
-        let galley = p.layout(def.name.clone(), egui::FontId::proportional(13.5), text, NODE_W - 12.0);
-        let name_h = galley.size().y.min(18.0);
-        p.galley(r.left_top() + egui::vec2(7.0, 4.0), galley, text);
-        let line = egui::pos2(r.left() + 7.0, r.top() + 6.0 + name_h);
+        let (width, stroke) = if path[t] { (2.0, SIGNAL) } else { (1.0, stroke) };
+        p.rect_filled(r, 0.0, fill);
+        p.rect_stroke(r, 0.0, egui::Stroke::new(width, stroke), egui::StrokeKind::Inside);
+        let galley = theme::clipped_galley(&p, &def.name, FontId::new(13.5, theme::semibold()), NODE_W - 34.0);
+        let name_h = galley.size().y;
+        p.galley(r.left_top() + egui::vec2(8.0, 5.0), galley, text);
+        let line = egui::pos2(r.left() + 8.0, r.top() + 8.0 + name_h);
         match &states[t] {
             TechState::Done => {
-                paint_segments(&p, line, &[("✔ researched".into(), GOOD)], 11.0);
+                p.galley(line, theme::caps_galley(&p, "researched", 10.5), GOOD);
             }
             TechState::Running(f) => {
-                let bar = egui::Rect::from_min_size(egui::pos2(r.left() + 6.0, r.bottom() - 7.0), egui::vec2((NODE_W - 12.0) * f.clamp(0.0, 1.0), 3.0));
-                p.rect_filled(bar, 1.5, RESEARCHING);
+                let bar = egui::Rect::from_min_size(egui::pos2(r.left(), r.bottom() - 3.0), egui::vec2(NODE_W * f.clamp(0.0, 1.0), 3.0));
+                p.rect_filled(bar, 0.0, SIGNAL);
                 let left = def.time * (1.0 - f);
-                paint_segments(&p, line, &[(format!("researching {:.0}% · {:.0} s", f * 100.0, left), RESEARCHING)], 11.0);
+                p.galley(line, theme::caps_galley(&p, &format!("{:.0} % · {:.0} s", f * 100.0, left), 10.5), SIGNAL);
             }
             TechState::Queued => {
-                paint_segments(&p, line, &[("queued".into(), RESEARCHING)], 11.0);
+                p.galley(line, theme::caps_galley(&p, "queued", 10.5), SIGNAL.gamma_multiply(0.8));
             }
             TechState::Available(_) | TechState::Locked(_) => {
-                let mut parts: Vec<(String, Color32)> = Kind::ALL
-                    .iter()
-                    .filter(|k| def.cost.get(**k) > 0.0)
-                    .map(|k| {
-                        let v = def.cost.get(*k);
-                        (format!("{}{}", &k.label()[..1], v as u32), if stock[k.idx()] >= v { res_color(*k) } else { BAD })
-                    })
-                    .collect();
+                let locked = matches!(states[t], TechState::Locked(_));
+                let mut parts = cost_parts(&def.cost, stock);
                 parts.push((format!("{:.0}s", def.time), DIM));
+                if locked {
+                    parts.iter_mut().for_each(|p| p.1 = p.1.gamma_multiply(0.55));
+                }
                 paint_segments(&p, line, &parts, 11.0);
             }
         }
-        // Unlocks: a small marker per unit / building at the right.
+        // Unlocks: how many units / buildings, at the top right.
         let (u, b) = content.unlocked_by(t as TechKind);
         if !u.is_empty() || !b.is_empty() {
-            p.text(r.right_top() + egui::vec2(-6.0, 4.0), Align2::RIGHT_TOP, format!("+{}", u.len() + b.len()), egui::FontId::proportional(11.0), Color32::from_rgb(140, 200, 255));
+            let g = theme::caps_galley(&p, &format!("+{}", u.len() + b.len()), 10.5);
+            p.galley(r.right_top() + egui::vec2(-7.0 - g.size().x, 6.0), g, if path[t] { SIGNAL } else { DIM });
         }
         let resp = ui.interact(r, ui.id().with(("tech", t)), egui::Sense::click());
         let mut tip = tech_tooltip(content, t as TechKind);
@@ -471,8 +534,40 @@ fn research_tree(
         {
             clicked = Some((lab, t as TechKind, affordable(&def.cost, stock)));
         }
+        if matches!(states[t], TechState::Available(_)) {
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
     }
     clicked
+}
+
+// ------------------------------------------------------------------------------ the HUD
+
+/// One cell of the top bar's readout: a small label with a colour square over a number.
+fn stock_cell(ui: &mut egui::Ui, name: &str, swatch: Option<Color32>, value: &str, value_color: Color32, rate: Option<&str>) {
+    let label_g = theme::caps_galley(ui.painter(), name, 10.5);
+    let value_g = theme::text_galley(ui.painter(), value, FontId::monospace(18.0), 0.0);
+    let rate_g = rate.map(|r| theme::text_galley(ui.painter(), r, FontId::monospace(11.5), 0.0));
+    let content = value_g.size().x + rate_g.as_ref().map(|g| g.size().x + 7.0).unwrap_or(0.0);
+    let w = (label_g.size().x + 12.0).max(content).max(78.0) + 30.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(w, BAR_H), Sense::hover());
+    let p = ui.painter();
+    let x = rect.left() + 15.0;
+    let mut lx = x;
+    if let Some(c) = swatch {
+        p.rect_filled(Rect::from_min_size(pos2(x, rect.top() + 12.5), vec2(6.0, 6.0)), 0.0, c);
+        lx += 11.0;
+    }
+    p.galley(pos2(lx, rect.top() + 15.5 - label_g.size().y / 2.0), label_g, FAINT);
+    let value_top = rect.top() + 23.0;
+    let value_w = value_g.size().x;
+    let value_h = value_g.size().y;
+    p.galley(pos2(x, value_top), value_g, value_color);
+    if let Some(g) = rate_g {
+        let y = value_top + value_h - g.size().y - 2.0;
+        p.galley(pos2(x + value_w + 7.0, y), g, DIM);
+    }
+    p.vline(rect.right() - 0.5, rect.top() + 11.0..=rect.bottom() - 11.0, Stroke::new(1.0, LINE));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -548,35 +643,38 @@ pub fn hud_ui(
         hud.research_open = !hud.research_open;
     }
 
-    // --- Top bar ---------------------------------------------------------------------------
-    let screen_w = ctx.content_rect().width();
-    egui::Area::new("top".into()).anchor(Align2::LEFT_TOP, egui::Vec2::ZERO).show(&ctx, |ui| {
-        panel_frame().corner_radius(0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
-        ui.set_width(screen_w - 24.0);
-        ui.horizontal(|ui| {
+    // --- Top bar: a readout of the economy, links on the right ------------------------------
+    let screen_rect = ctx.content_rect();
+    egui::Area::new("top".into()).fixed_pos(screen_rect.min).show(&ctx, |ui| {
+        let bar = Rect::from_min_size(screen_rect.min, vec2(screen_rect.width(), BAR_H));
+        ui.painter().rect_filled(bar, 0.0, PANEL);
+        ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, LINE));
+        ui.scope_builder(UiBuilder::new().max_rect(bar.shrink2(vec2(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let (r, _) = ui.allocate_exact_size(vec2(44.0, BAR_H), Sense::hover());
+            theme::brand_mark(ui.painter(), r.center(), 8.0);
+            ui.painter().vline(r.right() - 0.5, r.top() + 11.0..=r.bottom() - 11.0, Stroke::new(1.0, LINE));
             if let Some(s) = world.my_stats() {
                 for r in Kind::ALL {
-                    ui.label(RichText::new(r.label()).color(res_color(r)).strong());
-                    ui.label(RichText::new(format!("{:.0}", s.stock[r.idx()])).size(17.0));
-                    ui.label(RichText::new(format!("+{:.1}/s", s.income[r.idx()])).small().color(DIM));
-                    ui.add_space(14.0);
+                    let rate = format!("+{:.1}/s", s.income[r.idx()]);
+                    stock_cell(ui, r.label(), Some(res_color(r)), &format!("{:.0}", s.stock[r.idx()]), PAPER, Some(&rate));
                 }
-                let pc = if s.pop >= s.pop_cap { BAD } else { Color32::WHITE };
-                ui.label(RichText::new("Population").strong());
-                ui.label(RichText::new(format!("{}/{}", s.pop, s.pop_cap)).size(17.0).color(pc));
+                let pc = if s.pop >= s.pop_cap { BAD } else { PAPER };
+                stock_cell(ui, "Population", None, &format!("{} / {}", s.pop, s.pop_cap), pc, None);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if smooth(ui, true, egui::Button::new("Menu")).clicked() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                if theme::nav_item(ui, "Menu", None, hud.menu_open, BAR_H).clicked() {
                     hud.menu_open = !hud.menu_open;
                 }
                 let done = world.my_techs().len();
-                if smooth(ui, true, egui::Button::new(format!("Research {done}/{} (R)", content.techs.len()))).clicked() {
+                if theme::nav_item(ui, &format!("Research {done}/{}", content.techs.len()), Some("R"), hud.research_open, BAR_H).clicked() {
                     hud.research_open = !hud.research_open;
                 }
                 match fp.mode {
                     FpMode::Command => {
                         let tip = "Walk on the planet as your Commander: you spawn at your base. WASD walk, Shift sprint, Space jump, walk into walls to climb. Esc returns.";
-                        if smooth(ui, true, egui::Button::new("First person")).on_hover_text(tip).clicked() {
+                        if theme::nav_item(ui, "Commander", None, false, BAR_H).on_hover_text(tip).clicked() {
                             let planet = orbit.as_ref().and_then(|o| o.focus).or(world.home_planet()).unwrap_or(0);
                             fp.request_enter(&net, planet);
                             hud.research_open = false;
@@ -584,86 +682,108 @@ pub fn hud_ui(
                         }
                     }
                     FpMode::Entering { .. } => {
-                        smooth(ui, false, egui::Button::new("Stepping out…"));
+                        ui.add_space(12.0);
+                        ui.label(caps("Stepping out …", 11.5).color(DIM));
+                        ui.add_space(12.0);
                     }
                     FpMode::Flying | FpMode::Boarding { .. } | FpMode::Disembarking { .. } => {
-                        ui.label(RichText::new("SHIP · Esc: back to command").small().color(ACCENT));
+                        ui.add_space(12.0);
+                        ui.label(caps("Ship · Esc back to command", 11.5).color(SIGNAL));
+                        ui.add_space(12.0);
                     }
                     FpMode::Walking => {
-                        ui.label(RichText::new("FIRST PERSON · Esc: back to command").small().color(ACCENT));
+                        ui.add_space(12.0);
+                        ui.label(caps("First person · Esc back to command", 11.5).color(SIGNAL));
+                        ui.add_space(12.0);
                     }
                 }
-                ui.label(RichText::new(format!("{:.0} ms", net.ping_ms)).small().color(DIM));
-                if let Some(o) = orbit.as_ref() {
-                    if o.is_free() {
-                        ui.label(RichText::new("Free camera · C: back").small().color(DIM));
+                ui.add_space(10.0);
+                ui.label(caps(format!("{:.0} ms", net.ping_ms), 11.0).color(FAINT)).on_hover_text("Round trip to the server");
+                ui.add_space(10.0);
+            });
+        });
+    });
+
+    // --- Camera: where you look, free flight, the whole system, home -------------------------
+    if let Some(o) = orbit.as_mut()
+        && fp.mode == FpMode::Command
+    {
+        egui::Area::new("camera_strip".into()).anchor(Align2::RIGHT_TOP, vec2(-12.0, BAR_H + 10.0)).show(&ctx, |ui| {
+            panel_strip(ui, |ui| {
+                let free = o.is_free();
+                let planet = o.focus.and_then(|f| world.system.planet(f));
+                theme::readout(ui, if free { "Free camera" } else { "Location" }, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        match planet {
+                            Some(p) => {
+                                ui.label(strong(&p.name, 16.0));
+                                // Planet type with its pros and cons (`preview::planet_info`).
+                                ui.label(caps(p.biome.label(), 10.5).color(DIM)).on_hover_text(super::preview::planet_info(p));
+                            }
+                            None => {
+                                ui.label(strong(if free { "Deep space" } else { "System view" }, 16.0));
+                            }
+                        }
+                    });
+                });
+                ui.add_space(14.0);
+                let items = [("Free cam", "C", free), ("System", "Space", !free && o.focus.is_none()), ("Home", "H", false)];
+                match theme::mode_cells(ui, &items) {
+                    Some(0) => {
+                        o.request_free_toggle();
+                        sound.ui(Sfx::Click);
                     }
-                    let name = o.focus.and_then(|f| world.system.planet(f)).map(|p| p.name.as_str()).unwrap_or("System view");
-                    ui.label(RichText::new(name).color(ACCENT).strong());
+                    Some(1) => {
+                        o.system_view();
+                        sound.ui(Sfx::Click);
+                    }
+                    Some(_) => {
+                        if let Some(h) = world.home_planet() {
+                            o.focus_planet(&world.system, h);
+                            sound.ui(Sfx::Click);
+                        }
+                    }
+                    None => {}
                 }
             });
         });
-        });
-    });
-
-    // --- Planet list -----------------------------------------------------------------------
-    egui::Area::new("planets".into()).anchor(Align2::LEFT_TOP, egui::vec2(10.0, 50.0)).show(&ctx, |ui| {
-        panel_frame().show(ui, |ui| {
-            ui.set_width(190.0);
-            ui.label(RichText::new("PLANETS").small().color(DIM));
-            if smooth_select(ui, orbit.as_ref().is_some_and(|o| o.focus.is_none()), false, egui::Button::new("☉ System view")).clicked()
-                && let Some(o) = orbit.as_mut()
-            {
-                o.system_view();
-            }
-            for p in &world.system.planets {
-                let focused = orbit.as_ref().is_some_and(|o| o.focus == Some(p.id));
-                ui.horizontal(|ui| {
-                    // Colour dots of everyone with buildings there.
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 14.0), egui::Sense::hover());
-                    let mut x = r.left() + 5.0;
-                    for pl in &world.players {
-                        if world.presence(pl.id, p.id) {
-                            ui.painter().circle_filled(egui::pos2(x, r.center().y), 4.5, player_color32(pl.color));
-                            x += 9.0;
-                        }
-                    }
-                    let mut text = RichText::new(&p.name);
-                    if p.home.is_some() {
-                        text = text.strong();
-                    }
-                    if smooth_select(ui, focused, false, egui::Button::new(text)).on_hover_text(crate::ui::preview::planet_info(p)).clicked()
-                        && let Some(o) = orbit.as_mut()
-                    {
-                        o.focus_planet(&world.system, p.id);
-                    }
-                });
-            }
-        });
-    });
+    }
 
     // --- Selection panel -------------------------------------------------------------------
     let sel: Vec<_> = selection.0.clone();
-    egui::Area::new("selection".into()).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -10.0)).show(&ctx, |ui| {
-        panel_frame().show(ui, |ui| {
-            ui.set_width(620.0);
-            ui.set_min_height(120.0);
+    egui::Area::new("selection".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -12.0)).show(&ctx, |ui| {
+        theme::hud_panel(ui, |ui| {
+            ui.set_width(SEL_W);
             if let Some(kind) = placement.kind {
                 let def = content.building(kind);
-                ui.label(RichText::new(format!("Placing {}", def.name)).strong().color(ACCENT));
-                ui.label("Left click on the planet to build · Shift keeps placing · Right click / Esc cancels");
+                selection_head(ui, "Placing".to_string(), &def.name, |_| {});
+                theme::keys(ui, &[("LMB", "build here"), ("Shift", "keep placing"), ("RMB", "cancel"), ("Esc", "cancel")]);
                 if let Some(p) = &placement.problem {
+                    ui.add_space(2.0);
                     ui.label(RichText::new(p).color(BAD));
                 }
                 return;
             }
             if sel.is_empty() {
-                ui.label(RichText::new("Nothing selected").color(DIM));
-                ui.label(RichText::new(
-                    "Left click / drag: select · Right click: move, attack, help build · Double click a unit: all of its kind\n\
-                     WASD: move · Q/E: turn · Middle drag: turn & tilt (Shift: drag the ground) · Wheel: zoom (Ctrl: tilt)\n\
-                     T: top / tilted / low view · C: free camera · Tab: next planet · H: home · Space: system · F: focus selection · Enter: chat",
-                ).small().color(DIM));
+                ui.label(label("Nothing selected"));
+                ui.add_space(4.0);
+                theme::keys(ui, &[("LMB", "select"), ("Drag", "box select"), ("2× LMB", "all of a kind"), ("RMB", "move · attack · help build")]);
+                theme::keys(
+                    ui,
+                    &[
+                        ("WASD", "move"),
+                        ("Q E", "turn"),
+                        ("MMB", "turn & tilt"),
+                        ("Wheel", "zoom"),
+                        ("Ctrl+Wheel", "tilt"),
+                        ("T", "view angle"),
+                        ("Tab", "next planet"),
+                        ("F", "focus selection"),
+                        ("Enter", "chat"),
+                    ],
+                );
+                ui.label(RichText::new("Click a planet to fly there.").small().color(DIM));
                 return;
             }
             // A single building.
@@ -672,99 +792,108 @@ pub fn hud_ui(
             {
                 let def = content.building(b.snap.kind);
                 let mine = b.snap.owner == world.me;
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&def.name).size(19.0).strong());
+                let planet = &world.system.planets[b.snap.planet as usize].name;
+                selection_head(ui, format!("{} · on {planet}", def.group.label()), &def.name, |ui| {
                     if !mine {
-                        ui.label(RichText::new(world.name_of(b.snap.owner)).color(player_color32(world.color_of(b.snap.owner))));
+                        theme::tag(ui, world.name_of(b.snap.owner), player_color32(world.color_of(b.snap.owner)));
                     }
-                    let planet = &world.system.planets[b.snap.planet as usize].name;
-                    ui.label(RichText::new(format!("on {planet}")).color(DIM));
                 });
                 let st = world.stats_of(b.snap.owner).map(|s| s.building(b.snap.kind).clone());
                 let max_hp = st.as_ref().map(|s| s.hp).unwrap_or(def.hp);
                 if b.snap.progress < 1.0 {
-                    bar(ui, b.snap.progress, Color32::from_rgb(220, 180, 40), 300.0, format!("Under construction {:.0}%", b.snap.progress * 100.0));
+                    theme::stat_bar(ui, "Build", b.snap.progress, WARN, format!("{:.0} %", b.snap.progress * 100.0), BAR_W);
                 } else {
-                    bar(ui, b.snap.hp / max_hp, Color32::from_rgb(60, 180, 90), 300.0, format!("{:.0} / {:.0}", b.snap.hp, max_hp));
+                    theme::stat_bar(ui, "Hull", b.snap.hp / max_hp, GOOD, format!("{:.0} / {:.0}", b.snap.hp, max_hp), BAR_W);
                 }
                 if let Some(st) = &st
                     && (st.shield > 0.0 || b.snap.shield > 0.5)
                 {
                     let cap = st.shield.max(b.snap.shield);
-                    bar(ui, b.snap.shield / cap, Color32::from_rgb(70, 130, 230), 300.0, if st.shield > 0.0 { format!("Shield {:.0} / {:.0}", b.snap.shield, cap) } else { format!("Shield {:.0} (generator)", b.snap.shield) });
+                    let text = if st.shield > 0.0 { format!("{:.0} / {:.0}", b.snap.shield, cap) } else { format!("{:.0} (generator)", b.snap.shield) };
+                    theme::stat_bar(ui, "Shield", b.snap.shield / cap, Color32::from_rgb(96, 150, 236), text, BAR_W);
                 }
+                ui.add_space(2.0);
                 ui.label(RichText::new(&def.description).small().color(DIM));
                 if let Some(st) = &st {
-                    ui.label(RichText::new(armor_text(def.armor_class, st.armor, st.shield, st.shield_regen)).small());
-                    if let Some(w) = &st.weapon {
-                        ui.label(RichText::new(weapon_text(w)).small());
-                    }
-                    if let Some(a) = &st.aura {
-                        ui.label(RichText::new(aura_text(a)).small().color(Color32::from_rgb(120, 200, 255)));
-                    }
-                    sensor_line(ui, &st.sensors);
-                }
-                if let Some(d) = world.system.deposits.iter().find(|d| def.extracts && d.planet == b.snap.planet && Vec3::from_array(b.snap.dir).dot(d.dir) > 0.99995) {
-                    ui.label(RichText::new(format!("{} left: {:.0}", d.kind.label(), world.deposits[d.id as usize])).color(res_color(d.kind)));
+                    spec_table(ui, "building_spec", |ui| {
+                        spec_row(ui, "Armour", RichText::new(armor_text(def.armor_class, st.armor)).color(PAPER));
+                        if st.shield > 0.0 {
+                            spec_row(ui, "Shield", RichText::new(format!("{:.0}, +{:.0}/s", st.shield, st.shield_regen)).color(PAPER));
+                        }
+                        if let Some(w) = &st.weapon {
+                            spec_row(ui, "Weapon", RichText::new(weapon_text(w)).color(PAPER));
+                        }
+                        if let Some(a) = &st.aura {
+                            spec_row(ui, "Field", RichText::new(aura_text(a)).color(Color32::from_rgb(130, 196, 240)));
+                        }
+                        sensor_value(ui, &st.sensors);
+                        if let Some(d) = world.system.deposits.iter().find(|d| def.extracts && d.planet == b.snap.planet && Vec3::from_array(b.snap.dir).dot(d.dir) > 0.99995) {
+                            spec_row(ui, "Deposit", mono(format!("{} {:.0} left", d.kind.label(), world.deposits[d.id as usize]), 13.0).color(res_color(d.kind)));
+                        }
+                    });
                 }
                 if mine && b.snap.progress >= 1.0 {
                     let trains = &content.building_trains[b.snap.kind as usize];
                     if !trains.is_empty() {
+                        group_label(ui, "Train");
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                             for k in trains {
                                 let u = content.unit(*k);
-                                ui.vertical(|ui| {
-                                    let locked = missing_tech(&world, content, &content.unit_tech[*k as usize]);
-                                    let can = affordable(&u.cost, stock) && b.snap.queue.len() < 5 && locked.is_none();
-                                    let tip = match &locked {
-                                        Some(why) => format!("{}\n{why}", u.description),
-                                        None => u.description.clone(),
-                                    };
-                                    let label = if locked.is_some() { format!("🔒 {}", u.name) } else { u.name.clone() };
-                                    let btn = smooth(ui, can, egui::Button::new(label).min_size(egui::vec2(110.0, 28.0)));
-                                    if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
-                                        net.command(GameCommand::Train { building: b.snap.id, kind: *k });
-                                    }
-                                    cost_text(ui, &u.cost, stock);
-                                });
+                                let locked = missing_tech(&world, content, &content.unit_tech[*k as usize]);
+                                let can = affordable(&u.cost, stock) && b.snap.queue.len() < 5 && locked.is_none();
+                                let tip = match &locked {
+                                    Some(why) => format!("{}\n{why}", u.description),
+                                    None => u.description.clone(),
+                                };
+                                let parts = cost_parts(&u.cost, stock);
+                                let info = if locked.is_some() { TileInfo::Locked } else { TileInfo::Cost(&parts) };
+                                let tile = theme::tile(ui, &u.name, info, can, TILE_W);
+                                if tile.on_hover_text(&tip).clicked() {
+                                    net.command(GameCommand::Train { building: b.snap.id, kind: *k });
+                                }
                             }
                         });
                     }
                     if !b.snap.queue.is_empty() {
-                        ui.horizontal(|ui| {
-                            ui.label("Queue:");
+                        group_label(ui, "Queue");
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                             for (i, k) in b.snap.queue.iter().enumerate() {
                                 let name = &content.unit(*k).name;
                                 if i == 0 {
-                                    bar(ui, b.snap.train_progress, ACCENT.gamma_multiply(0.7), 140.0, name.clone());
+                                    theme::progress_cell(ui, name, b.snap.train_progress, SIGNAL, 170.0);
                                 } else {
-                                    ui.label(RichText::new(name).small());
+                                    theme::queue_cell(ui, name, 110.0);
                                 }
                             }
-                            if smooth(ui, true, egui::Button::new("cancel last").small()).clicked() {
+                            if theme::small_button(ui, "cancel last", DIM).clicked() {
                                 net.command(GameCommand::CancelTrain { building: b.snap.id });
                             }
                         });
                     }
                     if def.research {
-                        ui.separator();
+                        ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("RESEARCH").small().color(DIM));
-                            if smooth(ui, true, egui::Button::new("Open research tree (R)").small()).clicked() {
-                                hud.research_open = true;
-                            }
+                            ui.label(caps("Research", 11.0).color(DIM));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if theme::small_button(ui, "Open research tree  R", PAPER).clicked() {
+                                    hud.research_open = true;
+                                }
+                            });
                         });
                         if !b.snap.research.is_empty() {
                             ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                                 for (i, t) in b.snap.research.iter().enumerate() {
                                     let name = &content.tech(*t).name;
                                     if i == 0 {
-                                        bar(ui, b.snap.research_progress, Color32::from_rgb(170, 110, 230), 170.0, name.clone());
+                                        theme::progress_cell(ui, name, b.snap.research_progress, SIGNAL, 190.0);
                                     } else {
-                                        ui.label(RichText::new(name).small());
+                                        theme::queue_cell(ui, name, 130.0);
                                     }
                                 }
-                                if smooth(ui, true, egui::Button::new("cancel last").small()).clicked() {
+                                if theme::small_button(ui, "cancel last", DIM).clicked() {
                                     net.command(GameCommand::CancelResearch { building: b.snap.id });
                                 }
                             });
@@ -774,27 +903,28 @@ pub fn hud_ui(
                             .filter(|t| tech_state(&world, content, *t, Some(b.snap.id)) == TechState::Available(b.snap.id))
                             .collect();
                         avail.sort_by_key(|t| (content.tech(*t).tier, content.tech(*t).field));
-                        egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
-                            ui.set_max_width(600.0);
+                        ui.add_space(4.0);
+                        egui::ScrollArea::vertical().max_height(118.0).show(ui, |ui| {
+                            ui.set_max_width(SEL_W);
                             ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                                 for t in avail {
                                     let def = content.tech(t);
-                                    ui.vertical(|ui| {
-                                        let btn = smooth(ui, affordable(&def.cost, stock), egui::Button::new(RichText::new(&def.name).small()).min_size(egui::vec2(130.0, 24.0)));
-                                        let tip = tech_tooltip(content, t);
-                                        if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
-                                            net.command(GameCommand::Research { building: b.snap.id, tech: t });
-                                        }
-                                        cost_text(ui, &def.cost, stock);
-                                    });
+                                    let mut parts = cost_parts(&def.cost, stock);
+                                    parts.push((format!("{:.0}s", def.time), DIM));
+                                    let tile = theme::tile(ui, &def.name, TileInfo::Cost(&parts), affordable(&def.cost, stock), TILE_W);
+                                    if tile.on_hover_text(tech_tooltip(content, t)).clicked() {
+                                        net.command(GameCommand::Research { building: b.snap.id, tech: t });
+                                    }
                                 }
                             });
                         });
                     }
                 }
                 if mine {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        if smooth(ui, true, egui::Button::new(RichText::new("Demolish").color(BAD)).small()).clicked() {
+                    ui.add_space(4.0);
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        if theme::small_button(ui, "Demolish", BAD).clicked() {
                             net.command(GameCommand::Demolish { building: b.snap.id });
                             selection.0.clear();
                         }
@@ -819,48 +949,73 @@ pub fn hud_ui(
             let mine = first.snap.owner == world.me;
             if units.len() == 1 {
                 let def = content.unit(first.snap.kind);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&def.name).size(19.0).strong());
+                let place = if first.snap.planet == NO_PLANET {
+                    "in space".to_string()
+                } else {
+                    format!("on {}", world.system.planets[first.snap.planet as usize].name)
+                };
+                let kind = if def.domain == cc_core::content::Domain::Space { "Ship" } else { "Unit" };
+                selection_head(ui, format!("{kind} · {place}"), &def.name, |ui| {
+                    theme::tag(ui, &format!("{:?}", first.snap.activity), DIM);
                     if !mine {
-                        ui.label(RichText::new(world.name_of(first.snap.owner)).color(player_color32(world.color_of(first.snap.owner))));
+                        ui.add_space(6.0);
+                        theme::tag(ui, world.name_of(first.snap.owner), player_color32(world.color_of(first.snap.owner)));
                     }
-                    let place = if first.snap.planet == NO_PLANET {
-                        "in space".to_string()
-                    } else {
-                        format!("on {}", world.system.planets[first.snap.planet as usize].name)
-                    };
-                    ui.label(RichText::new(place).color(DIM));
-                    ui.label(RichText::new(format!("{:?}", first.snap.activity)).small().color(DIM));
                 });
                 let st = world.stats_of(first.snap.owner).map(|s| s.unit(first.snap.kind).clone());
                 let max_hp = st.as_ref().map(|s| s.hp).unwrap_or(def.hp);
-                bar(ui, first.snap.hp / max_hp, Color32::from_rgb(60, 180, 90), 300.0, format!("{:.0} / {:.0}", first.snap.hp, max_hp));
+                theme::stat_bar(ui, "Hull", first.snap.hp / max_hp, GOOD, format!("{:.0} / {:.0}", first.snap.hp, max_hp), BAR_W);
                 if let Some(st) = &st
                     && (st.shield > 0.0 || first.snap.shield > 0.5)
                 {
                     let cap = st.shield.max(first.snap.shield);
-                    bar(ui, first.snap.shield / cap, Color32::from_rgb(70, 130, 230), 300.0, if st.shield > 0.0 { format!("Shield {:.0} / {:.0}", first.snap.shield, cap) } else { format!("Shield {:.0} (generator)", first.snap.shield) });
+                    let text = if st.shield > 0.0 { format!("{:.0} / {:.0}", first.snap.shield, cap) } else { format!("{:.0} (generator)", first.snap.shield) };
+                    theme::stat_bar(ui, "Shield", first.snap.shield / cap, Color32::from_rgb(96, 150, 236), text, BAR_W);
                 }
+                ui.add_space(2.0);
                 ui.label(RichText::new(&def.description).small().color(DIM));
                 if let Some(st) = &st {
-                    ui.label(RichText::new(format!("{} · speed {:.1} m/s", armor_text(def.armor_class, st.armor, st.shield, st.shield_regen), st.speed)).small());
-                    if let Some(w) = &st.weapon {
-                        ui.label(RichText::new(weapon_text(w)).small());
-                    }
-                    if let Some(a) = &st.aura {
-                        ui.label(RichText::new(aura_text(a)).small().color(Color32::from_rgb(120, 200, 255)));
-                    }
-                    if def.stealth {
-                        ui.label(RichText::new("Cloaked: enemy weapons need a detector in range (firing reveals it briefly). Holds fire unless ordered to attack.").small().color(Color32::from_rgb(170, 140, 255)));
-                    }
-                    sensor_line(ui, &st.sensors);
+                    spec_table(ui, "unit_spec", |ui| {
+                        spec_row(ui, "Armour", RichText::new(armor_text(def.armor_class, st.armor)).color(PAPER));
+                        if st.shield > 0.0 {
+                            spec_row(ui, "Shield", RichText::new(format!("{:.0}, +{:.0}/s", st.shield, st.shield_regen)).color(PAPER));
+                        }
+                        spec_row(ui, "Speed", mono(format!("{:.1} m/s", st.speed), 13.0).color(PAPER));
+                        if let Some(w) = &st.weapon {
+                            spec_row(ui, "Weapon", RichText::new(weapon_text(w)).color(PAPER));
+                        }
+                        if let Some(a) = &st.aura {
+                            spec_row(ui, "Field", RichText::new(aura_text(a)).color(Color32::from_rgb(130, 196, 240)));
+                        }
+                        if def.stealth {
+                            spec_row(
+                                ui,
+                                "Cloak",
+                                RichText::new("Enemy weapons need a detector in range (firing reveals it briefly). Holds fire unless ordered to attack.").color(Color32::from_rgb(178, 150, 255)),
+                            );
+                        }
+                        sensor_value(ui, &st.sensors);
+                    });
                 }
             } else {
+                ui.label(caps(format!("{} units", units.len()), 11.0).color(FAINT));
+                ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     for (k, (n, hp, max)) in &groups {
-                        ui.label(RichText::new(format!("{} × {}", n, content.unit(*k).name)).strong());
-                        ui.label(RichText::new(format!("{:.0}%", hp / max * 100.0)).small().color(DIM));
-                        ui.add_space(10.0);
+                        let (r, _) = ui.allocate_exact_size(vec2(148.0, 44.0), Sense::hover());
+                        let p = ui.painter();
+                        p.rect_filled(r, 0.0, INK_2);
+                        p.rect_stroke(r, 0.0, Stroke::new(1.0, LINE_2), egui::StrokeKind::Inside);
+                        let count = theme::text_galley(p, &format!("{n}×"), FontId::monospace(15.0), 0.0);
+                        let cw = count.size().x;
+                        p.galley(pos2(r.left() + 8.0, r.top() + 6.0), count, SIGNAL);
+                        let name = theme::clipped_galley(p, &content.unit(*k).name, FontId::new(13.5, theme::semibold()), r.width() - cw - 22.0);
+                        p.galley(pos2(r.left() + 14.0 + cw, r.top() + 7.0), name, PAPER);
+                        let frac = (hp / max).clamp(0.0, 1.0);
+                        let track = Rect::from_min_size(pos2(r.left() + 8.0, r.bottom() - 11.0), vec2(r.width() - 16.0, 4.0));
+                        p.rect_filled(track, 0.0, LINE);
+                        p.rect_filled(Rect::from_min_size(track.min, vec2(track.width() * frac, 4.0)), 0.0, GOOD);
                     }
                 });
             }
@@ -878,16 +1033,18 @@ pub fn hud_ui(
                         }
                     }
                 }
-                ui.separator();
-                egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                    ui.set_max_width(600.0);
+                ui.add_space(6.0);
+                theme::hairline(ui);
+                egui::ScrollArea::vertical().max_height(268.0).show(ui, |ui| {
+                    ui.set_max_width(SEL_W);
                     for group in BuildGroup::ALL {
                         let in_group: Vec<u16> = kinds.iter().copied().filter(|k| content.building(*k).group == group).collect();
                         if in_group.is_empty() {
                             continue;
                         }
-                        ui.label(RichText::new(group.label().to_uppercase()).small().color(DIM));
+                        group_label(ui, group.label());
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                             for k in in_group {
                                 let b = content.building(k);
                                 let missing = content.building_requires[k as usize]
@@ -895,31 +1052,29 @@ pub fn hud_ui(
                                     .find(|r| !world.buildings.values().any(|x| x.snap.owner == world.me && x.snap.kind == **r && x.snap.progress >= 1.0))
                                     .map(|r| format!("Requires a finished {}.", content.building(*r).name))
                                     .or_else(|| missing_tech(&world, content, &content.building_tech[k as usize]));
-                                ui.vertical(|ui| {
-                                    let can = affordable(&b.cost, stock) && missing.is_none();
-                                    let tip = match &missing {
-                                        Some(why) => format!("{}\n{why}", b.description),
-                                        None => b.description.clone(),
-                                    };
-                                    let label = if missing.is_some() { format!("🔒 {}", b.name) } else { b.name.clone() };
-                                    let btn = smooth(ui, can, egui::Button::new(label).min_size(egui::vec2(110.0, 26.0)));
-                                    if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
-                                        placement.kind = Some(k);
-                                    }
-                                    cost_text(ui, &b.cost, stock);
-                                });
+                                let can = affordable(&b.cost, stock) && missing.is_none();
+                                let tip = match &missing {
+                                    Some(why) => format!("{}\n{why}", b.description),
+                                    None => b.description.clone(),
+                                };
+                                let parts = cost_parts(&b.cost, stock);
+                                let info = if missing.is_some() { TileInfo::Locked } else { TileInfo::Cost(&parts) };
+                                if theme::tile(ui, &b.name, info, can, TILE_W).on_hover_text(&tip).clicked() {
+                                    placement.kind = Some(k);
+                                }
                             }
                         });
                     }
                 });
             }
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if smooth(ui, true, egui::Button::new("Stop").small()).clicked() {
+                if theme::small_button(ui, "Stop", PAPER).clicked() {
                     net.command(GameCommand::Stop { units: sel.clone() });
                 }
                 if first.snap.planet != NO_PLANET
                     && let Some(o) = orbit.as_mut()
-                    && smooth(ui, true, egui::Button::new("Focus (F)").small()).clicked()
+                    && theme::small_button(ui, "Focus  F", PAPER).clicked()
                 {
                     o.focus_planet(&world.system, first.snap.planet);
                     o.look_at_dir(first.up);
@@ -937,22 +1092,26 @@ pub fn hud_ui(
         let tree = tree_layout(content);
         let mut open = true;
         let mut clicked: Option<(EntityId, TechKind, bool)> = None;
-        egui::Window::new("Research")
-            .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_rgb(11, 15, 23)))
+        let screen_w = screen_rect.width();
+        egui::Window::new(caps("Research", 12.5).color(DIM))
+            .id(egui::Id::new("research_window"))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(INK))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .min_width((screen_w - 60.0).min(tree.size.x + 30.0))
-            .default_height((ctx.content_rect().height() - 300.0).clamp(300.0, tree.size.y + 60.0))
-            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, -30.0))
+            .default_height((screen_rect.height() - 300.0).clamp(300.0, tree.size.y + 80.0))
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, -20.0))
             .show(&ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Click a tech to research it (in the selected lab if it can) · hover shows its path and details").small().color(DIM));
-                    for (c, t) in [(GOOD, "researched"), (RESEARCHING, "in progress / queued"), (ACCENT, "available"), (DIM, "locked")] {
-                        ui.label(RichText::new(format!("■ {t}")).small().color(c));
-                    }
+                    ui.label(RichText::new("Click a tech to research it (in the selected lab if it can). Hover shows its path and details.").small().color(DIM));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        for (c, t) in [(FAINT, "locked"), (PAPER, "available"), (SIGNAL, "in progress"), (GOOD, "researched")] {
+                            theme::tag(ui, t, c);
+                        }
+                    });
                 });
-                ui.separator();
+                ui.add_space(4.0);
                 egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
                     clicked = research_tree(ui, &tree, &world, content, stock, selected_lab);
                 });
@@ -972,57 +1131,80 @@ pub fn hud_ui(
 
     // --- First person: crosshair, controls, health ------------------------------------------
     if fp.walking() {
-        let c = ctx.content_rect().center();
+        let c = screen_rect.center();
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "crosshair".into()));
-        p.circle_stroke(c, 3.0, egui::Stroke::new(1.5, Color32::from_white_alpha(210)));
-        egui::Area::new("fp_hint".into()).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0)).show(&ctx, |ui| {
-            panel_frame().show(ui, |ui| {
+        let s = Stroke::new(1.5, Color32::from_white_alpha(220));
+        for d in [vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0)] {
+            p.line_segment([c + d * 4.0, c + d * 10.0], s);
+        }
+        egui::Area::new("fp_hint".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -24.0)).show(&ctx, |ui| {
+            theme::hud_panel(ui, |ui| {
+                ui.set_width(520.0);
                 if let Some(u) = fp.avatar().and_then(|id| world.units.get(&id)) {
                     let max = world.stats_of(world.me).map(|s| s.unit(u.snap.kind).hp).unwrap_or(content.unit(u.snap.kind).hp);
                     let f = (u.snap.hp / max).clamp(0.0, 1.0);
-                    let color = if f > 0.35 { GOOD } else { BAD };
-                    ui.add(egui::ProgressBar::new(f).desired_width(260.0).fill(color).text(format!("Commander {:.0}/{:.0}", u.snap.hp, max)));
+                    theme::stat_bar(ui, "Commander", f, if f > 0.35 { GOOD } else { BAD }, format!("{:.0} / {:.0}", u.snap.hp, max), 300.0);
                 }
                 if fp.near_ship {
-                    ui.label(RichText::new("E: board your ship").strong().color(ACCENT));
+                    ui.horizontal(|ui| {
+                        theme::key(ui, "E");
+                        ui.label(strong("Board your ship", 15.0).color(SIGNAL));
+                    });
                 }
-                let climb = if fp.climbing { " · climbing" } else { "" };
-                ui.label(RichText::new(format!("WASD walk · Shift sprint · Space jump · walk into walls to climb · Esc back{climb}")).small().color(DIM));
+                if fp.climbing {
+                    ui.label(caps("climbing", 11.0).color(SIGNAL));
+                }
+                theme::keys(ui, &[("WASD", "walk"), ("Shift", "sprint"), ("Space", "jump"), ("Esc", "back")]);
+                ui.label(RichText::new("Walk into a wall to climb it.").small().color(DIM));
             });
         });
     }
     if let Some(s) = fp.ship_hud() {
-        egui::Area::new("ship_hud".into()).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0)).show(&ctx, |ui| {
-            panel_frame().show(ui, |ui| {
+        egui::Area::new("ship_hud".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -24.0)).show(&ctx, |ui| {
+            theme::hud_panel(ui, |ui| {
+                ui.set_width(560.0);
                 if let Some(u) = world.units.get(&s.ship) {
                     let max = world.stats_of(world.me).map(|st| st.unit(u.snap.kind).hp).unwrap_or(content.unit(u.snap.kind).hp);
                     let f = (u.snap.hp / max).clamp(0.0, 1.0);
-                    ui.add(egui::ProgressBar::new(f).desired_width(300.0).fill(if f > 0.35 { GOOD } else { BAD }).text(format!("Skiff {:.0}/{:.0}", u.snap.hp, max)));
+                    theme::stat_bar(ui, "Skiff", f, if f > 0.35 { GOOD } else { BAD }, format!("{:.0} / {:.0}", u.snap.hp, max), 300.0);
                 }
-                let (mode, keys) = match s.mode {
-                    FlightMode::Level => ("LEVEL", "E up · Q down · WASD tilt · mouse turns"),
-                    FlightMode::Race => ("RACE", "Q/E yaw · A/D roll · W/S pitch · wheel throttle"),
+                let (mode, keys): (&str, &[(&str, &str)]) = match s.mode {
+                    FlightMode::Level => ("Level", &[("E", "up"), ("Q", "down"), ("WASD", "tilt"), ("Mouse", "turn")]),
+                    FlightMode::Race => ("Race", &[("Q E", "yaw"), ("A D", "roll"), ("W S", "pitch"), ("Wheel", "throttle")]),
                 };
+                ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(mode).strong().color(ACCENT));
-                    ui.label(format!("{:.0} m/s", s.speed));
-                    ui.label(format!("alt {:.0} m", s.altitude));
-                    if s.mode == FlightMode::Race {
-                        ui.add(egui::ProgressBar::new(s.throttle).desired_width(90.0).text(format!("throttle {:.0} %", s.throttle * 100.0)));
-                    }
+                    theme::tag(ui, mode, SIGNAL);
+                    ui.add_space(8.0);
+                    ui.label(caps("Speed", 10.5).color(FAINT));
+                    ui.label(mono(format!("{:.0} m/s", s.speed), 15.0).color(PAPER));
+                    ui.add_space(8.0);
+                    ui.label(caps("Alt", 10.5).color(FAINT));
+                    ui.label(mono(format!("{:.0} m", s.altitude), 15.0).color(PAPER));
                 });
-                let out = if s.landed { "F: step out" } else { "land to step out" };
-                ui.label(RichText::new(format!("{keys} · R: switch mode · {out} · Esc: command")).small().color(DIM));
+                if s.mode == FlightMode::Race {
+                    theme::stat_bar(ui, "Throttle", s.throttle, SIGNAL, format!("{:.0} %", s.throttle * 100.0), 200.0);
+                }
+                theme::keys(ui, keys);
+                let out = if s.landed { ("F", "step out") } else { ("—", "land to step out") };
+                theme::keys(ui, &[("R", "switch mode"), out, ("Esc", "command")]);
             });
         });
     }
 
-    // --- Notices ---------------------------------------------------------------------------
-    egui::Area::new("notices".into()).anchor(Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -14.0)).show(&ctx, |ui| {
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
+    // --- Notices: right edge, under the camera strip, newest first --------------------------
+    egui::Area::new("notices".into()).anchor(Align2::RIGHT_TOP, vec2(-12.0, BAR_H + 68.0)).interactable(false).show(&ctx, |ui| {
+        ui.with_layout(Layout::top_down(Align::Max), |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
             for (text, life) in notices.0.iter().rev() {
-                let a = (life / 1.0).clamp(0.0, 1.0);
-                ui.label(RichText::new(text).size(15.0).color(Color32::WHITE.gamma_multiply(a)).background_color(Color32::from_black_alpha((150.0 * a) as u8)));
+                let a = life.clamp(0.0, 1.0);
+                let g = theme::text_galley(ui.painter(), text, FontId::proportional(14.5), 0.0);
+                let (r, _) = ui.allocate_exact_size(g.size() + vec2(28.0, 14.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(r, 0.0, PANEL.gamma_multiply(a));
+                p.rect_stroke(r, 0.0, Stroke::new(1.0, LINE.gamma_multiply(a)), egui::StrokeKind::Inside);
+                p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, notice_color(text).gamma_multiply(a));
+                p.galley(pos2(r.left() + 15.0, r.center().y - g.size().y / 2.0), g, PAPER.gamma_multiply(a));
             }
         });
     });
@@ -1031,49 +1213,78 @@ pub fn hud_ui(
     if drag.is_box()
         && let Some(start) = drag.start
     {
-        let rect = egui::Rect::from_two_pos(egui::pos2(start.x, start.y), egui::pos2(drag.current.x, drag.current.y));
+        // Window pixels -> egui points (the interface is zoomed).
+        let z = ctx.zoom_factor();
+        let rect = Rect::from_two_pos(pos2(start.x, start.y) / z, pos2(drag.current.x, drag.current.y) / z);
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "box".into()));
-        p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(90, 200, 255, 25));
-        p.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+        p.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(250, 140, 40, 18));
+        p.rect_stroke(rect, 0.0, Stroke::new(1.0, SIGNAL.gamma_multiply(0.8)), egui::StrokeKind::Inside);
+        theme::corner_marks(&p, rect.expand(3.0), 8.0, SIGNAL);
     }
 
     // --- Menu & end of match ---------------------------------------------------------------
     let defeated = world.my_stats().is_some_and(|s| s.defeated);
     if let Some(winner) = mres.game_over {
+        theme::shade(&ctx, 0.5);
         egui::Window::new("match_over").title_bar(false).resizable(false).anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO).show(&ctx, |ui| {
-            let (text, color) = match winner {
-                Some(w) if w == world.me => ("VICTORY".to_string(), GOOD),
-                Some(w) => (format!("{} rules the system", world.name_of(w)), BAD),
-                None => ("The match is over".to_string(), DIM),
-            };
-            ui.label(RichText::new(text).size(34.0).strong().color(color));
-            ui.add_space(10.0);
-            if smooth(ui, true, egui::Button::new("Back to the lobby")).clicked() {
+            ui.set_width(460.0);
+            ui.label(label("Match over"));
+            ui.add_space(6.0);
+            match winner {
+                Some(w) if w == world.me => {
+                    ui.label(title("Victory", 56.0).color(SIGNAL));
+                    ui.label(RichText::new("The system is yours, commander.").size(17.0).color(PAPER));
+                }
+                Some(w) => {
+                    ui.label(title("Defeat", 56.0).color(BAD));
+                    ui.label(RichText::new(format!("{} rules the system.", world.name_of(w))).size(17.0).color(PAPER));
+                }
+                None => {
+                    ui.label(title("Game over", 48.0));
+                }
+            }
+            ui.add_space(18.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            theme::hairline(ui);
+            if theme::row_link(ui, "01", "Back to the lobby", "Play again with the same people", 460.0, true).clicked() {
                 *screen = MenuScreen::Lobby;
                 next.set(AppState::Menu);
             }
         });
     } else if defeated || hud.menu_open {
         egui::Window::new("game_menu").title_bar(false).resizable(false).anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO).show(&ctx, |ui| {
-            ui.set_width(240.0);
-            if defeated {
-                ui.label(RichText::new("DEFEATED").size(30.0).strong().color(BAD));
-                ui.label("You can keep watching or leave.");
+            let w = 400.0;
+            ui.set_width(w);
+            let leave = if defeated {
+                ui.label(label("Your last base has fallen"));
+                ui.add_space(6.0);
+                ui.label(title("Defeated", 48.0).color(BAD));
+                ui.label(RichText::new("You can keep watching or leave.").color(DIM));
+                ui.add_space(16.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                theme::hairline(ui);
+                theme::row_link(ui, "01", "Leave match", "Back to the main menu", w, true).clicked()
             } else {
-                ui.heading("Menu");
-                if smooth(ui, true, egui::Button::new("Resume")).clicked() {
+                ui.label(label("Menu"));
+                ui.add_space(6.0);
+                ui.label(title("Command", 40.0));
+                ui.add_space(14.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                theme::hairline(ui);
+                if theme::row_link(ui, "01", "Resume", "Back to the game", w, true).clicked() {
                     hud.menu_open = false;
                 }
-                if smooth(ui, true, egui::Button::new("Settings")).clicked() {
+                if theme::row_link(ui, "02", "Settings", "Graphics, sound, camera, interface", w, true).clicked() {
                     settings_window.open = true;
                     hud.menu_open = false;
                 }
-                if smooth(ui, true, egui::Button::new(RichText::new("Surrender").color(BAD))).clicked() {
+                if theme::row_link(ui, "03", "Surrender", "Give up the match and watch", w, true).clicked() {
                     net.command(GameCommand::Surrender);
                     hud.menu_open = false;
                 }
-            }
-            if smooth(ui, true, egui::Button::new("Leave match")).clicked() {
+                theme::row_link(ui, "04", "Leave match", "Counts as surrender; a host closes the server", w, true).clicked()
+            };
+            if leave {
                 hud.menu_open = false;
                 // Leaving counts as surrender on the server; a host also closes its server.
                 net.disconnect();
@@ -1086,27 +1297,60 @@ pub fn hud_ui(
     Ok(())
 }
 
-/// Planet names (with the colours of everyone who has built there) floating over the globes.
+/// A slim HUD panel (the camera strip): smaller margins, items in a row.
+fn panel_strip(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let r = theme::panel_frame().inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
+        ui.horizontal(add);
+    });
+    theme::corner_marks(ui.painter(), r.response.rect, 8.0, DIM);
+}
+
+/// Planet names floating over the globes. Your own planets (where you have buildings) carry your
+/// colour; nobody else's presence is shown. The planet a click would fly to is highlighted.
 pub fn planet_labels(
     mut contexts: EguiContexts,
     world: Option<Res<ClientWorld>>,
     orbit: Option<Res<OrbitCam>>,
+    planet_hover: Res<PlanetHover>,
     cam_q: Query<(&Camera, &GlobalTransform), With<crate::game::scene::MainCamera>>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     let (Some(world), Ok((cam, cam_t))) = (world, cam_q.single()) else { return Ok(()) };
     let painter = ctx.layer_painter(egui::LayerId::background());
+    let eye = cam_t.translation();
+    let mine = world.players.iter().find(|p| p.id == world.me).map(|p| p.color);
     for p in &world.system.planets {
-        let focused = orbit.as_ref().is_some_and(|o| o.focus == Some(p.id) && o.dist < p.radius * 4.0);
-        if focused {
+        let hovered = planet_hover.0 == Some(p.id);
+        let focused = orbit.as_ref().is_some_and(|o| !o.is_free() && o.focus == Some(p.id) && o.dist < p.radius * 4.0);
+        if focused && !hovered {
             continue;
         }
-        let Ok(pos) = cam.world_to_viewport(cam_t, p.center + Vec3::Y * (p.radius + 6.0)) else { continue };
-        let owners: Vec<u8> = world.players.iter().filter(|pl| world.presence(pl.id, p.id)).map(|pl| pl.color).collect();
-        let color = owners.first().map(|c| player_color32(*c)).unwrap_or(DIM);
-        let at = egui::pos2(pos.x, pos.y - 8.0);
-        painter.text(at + egui::vec2(1.0, 1.0), Align2::CENTER_BOTTOM, &p.name, egui::FontId::proportional(14.0), Color32::BLACK);
-        painter.text(at, Align2::CENTER_BOTTOM, &p.name, egui::FontId::proportional(14.0), color);
+        if (p.center - eye).dot(cam_t.forward().as_vec3()) <= 0.0 {
+            continue;
+        }
+        let Ok(pos) = cam.world_to_viewport(cam_t, label_anchor(p)) else { continue };
+        let own = mine.filter(|_| world.presence(world.me, p.id));
+        let color = match (hovered, own) {
+            (true, _) => SIGNAL,
+            (false, Some(c)) => player_color32(c),
+            (false, None) => Color32::from_rgb(214, 210, 202),
+        };
+        let size = if hovered { 16.5 } else { 14.0 };
+        // Window pixels -> egui points (the interface is zoomed).
+        let z = ctx.zoom_factor();
+        let at = egui::pos2(pos.x / z, pos.y / z - 8.0);
+        let name = theme::text_galley(&painter, &p.name, FontId::new(size, theme::semibold()), 0.3);
+        let name_h = name.size().y;
+        theme::shadow_text(&painter, at, Align2::CENTER_BOTTOM, name, color);
+        if own.is_some() && !hovered {
+            // A small square in your colour: your foothold.
+            painter.rect_filled(Rect::from_center_size(at + vec2(0.0, 5.0), vec2(4.0, 4.0)), 0.0, color);
+        }
+        if hovered {
+            // Above the name: below it would cover the globe.
+            let hint = theme::caps_galley(&painter, &format!("{} · click to go", p.biome.label()), 10.5);
+            theme::shadow_text(&painter, at - vec2(0.0, name_h + 2.0), Align2::CENTER_BOTTOM, hint, PAPER);
+        }
     }
     Ok(())
 }

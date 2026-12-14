@@ -43,8 +43,9 @@ The toolchain (Rust 1.99.1) is pinned in `rust-toolchain.toml`.
 | Middle drag | turn and tilt the view · Shift + middle drag: drag the ground |
 | T | cycle top view → tilted → low view · Ctrl + wheel: tilt freely |
 | Mouse wheel, PageUp / PageDown | zoom (from the surface out to the whole system; the tilt fades out when zoomed out) |
-| C | free camera: WASD fly, Q / E down / up, Shift faster, middle drag look, wheel dash; C again returns |
-| Tab / Shift+Tab, H, Space | next planet, home planet, system view |
+| Click a planet | fly to it (system view, free camera, or another planet in sight) |
+| C | free camera, not bound to a planet: WASD fly, Q / E down / up, Shift faster, Ctrl slower, right or middle drag look, wheel dash; C again returns |
+| Tab / Shift+Tab, H, Space | next planet, home planet, system view (also buttons in the top bar) |
 | F | focus the selection · Esc cancels placement / selection |
 | R | research tree (click a tech to research it in a lab) |
 

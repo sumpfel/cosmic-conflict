@@ -9,14 +9,18 @@
 //!
 //! **System view** (Space): circles the sun; WASD / Q / E / middle drag rotate.
 //!
-//! **Free camera** (C): fly anywhere. WASD fly, Q / E down / up, Shift faster, middle drag looks
-//! around, the wheel dashes forward. C returns to the planet the camera looks at; Tab / H / Space /
-//! F / the planet list leave it as well.
+//! **Free camera** (C or the top bar): fly anywhere in the system, not bound to a planet. WASD
+//! fly, Q / E down / up, Shift faster, Ctrl slower, right or middle drag looks around (the cursor
+//! is held while looking), the wheel dashes forward. The horizon levels to a planet only when
+//! flying close to it. C returns to the planet view of whatever the camera looks at; clicking a
+//! planet flies to its planet view; Tab / H / Space / F leave it as well.
 //!
-//! Tab cycles planets, H jumps home, Space shows the system, a double click focuses a planet.
+//! Tab cycles planets, H jumps home, Space shows the system. In the system view, the free camera
+//! or when another planet is in sight, a click on a planet goes to it (`go_to_planet`).
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use cc_core::system::{Planet, StarSystem, SUN_RADIUS};
 
 use super::scene::MainCamera;
@@ -44,6 +48,8 @@ pub struct FreeCam {
     pub rot: Quat,
     /// Distance still to travel from wheel dashes (eased out).
     dash: f32,
+    /// Current velocity (eased towards what the keys ask for).
+    vel: Vec3,
 }
 
 #[derive(Resource, Debug)]
@@ -75,6 +81,8 @@ pub struct OrbitCam {
     blend: Option<(Transform, f32)>,
     /// Ease from the current pose next frame (the view was moved by a command, e.g. F).
     ease_next: bool,
+    /// Toggle the free camera next frame (from the HUD; the key C does it directly).
+    toggle_free: bool,
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -130,14 +138,25 @@ impl OrbitCam {
             planet_mix: 0.0,
             blend: None,
             ease_next: false,
+            toggle_free: false,
         };
         // Dev helper: `CC_FOCUS=<planet id>` starts at another planet.
         let start = std::env::var("CC_FOCUS").ok().and_then(|v| v.parse::<u16>().ok()).or(home);
         if let Some(h) = start.and_then(|h| sys.planet(h)) {
             cam.focus = Some(h.id);
             cam.center = h.center;
-            // Look at the base, slanted.
-            cam.set_dir(h.start_dir);
+            // Look at the base, slanted. Dev helper: `CC_CAM_DIR=sun` / `night` looks at the point
+            // under the sun / opposite it, `CC_CAM_DIR=x,y,z` at that direction from the centre.
+            let dir = match std::env::var("CC_CAM_DIR").as_deref() {
+                Ok("sun") => (-h.center).normalize_or(h.start_dir),
+                Ok("night") => h.center.normalize_or(h.start_dir),
+                Ok(v) => {
+                    let c: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+                    if c.len() == 3 { Vec3::new(c[0], c[1], c[2]).normalize_or(h.start_dir) } else { h.start_dir }
+                }
+                Err(_) => h.start_dir,
+            };
+            cam.set_dir(dir);
             cam.pivot_r = h.radius + h.height(cam.offset_dir());
             cam.planet_mix = 1.0;
             cam.dist = cam.pivot_r + h.radius;
@@ -162,6 +181,17 @@ impl OrbitCam {
         if let Some(h) = env("CC_CAM_HEADING") {
             cam.heading = wrap_angle(h.to_radians());
         }
+        // Dev helper: `CC_FREE_CAM=x,y,z` starts in the free camera looking that way, from
+        // `CC_FREE_POS=x,y,z` (default: above the system).
+        let vec_env = |k: &str| -> Option<Vec3> {
+            let c: Vec<f32> = std::env::var(k).ok()?.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+            (c.len() == 3).then(|| Vec3::new(c[0], c[1], c[2]))
+        };
+        if let Some(look) = vec_env("CC_FREE_CAM") {
+            let pos = vec_env("CC_FREE_POS").unwrap_or(Vec3::new(0.0, 500.0, 2400.0));
+            let up = if look.normalize_or(Vec3::NEG_Z).y.abs() > 0.98 { Vec3::Z } else { Vec3::Y };
+            cam.enter_free(&Transform::from_translation(pos).looking_to(look.normalize_or(Vec3::NEG_Z), up));
+        }
         cam
     }
 
@@ -172,6 +202,25 @@ impl OrbitCam {
 
     pub fn is_free(&self) -> bool {
         self.free.is_some()
+    }
+
+    /// Asks for the free camera to be switched on / off (handled by `orbit_camera`, which knows
+    /// the current pose).
+    pub fn request_free_toggle(&mut self) {
+        self.toggle_free = true;
+    }
+
+    /// Flies to the planet view of `id` (a click on a planet): from the free camera to the side
+    /// it is on, from the system view to the clicked spot `dir` (from the planet's centre). Never
+    /// stays further out than the whole-globe view.
+    pub fn go_to_planet(&mut self, sys: &StarSystem, id: u16, dir: Option<Vec3>) {
+        let Some(p) = sys.planet(id) else { return };
+        let was_free = self.is_free();
+        self.focus_planet(sys, id);
+        if !was_free && let Some(d) = dir {
+            self.look_at_dir(d);
+        }
+        self.target_dist = self.target_dist.min(p.radius * 2.8);
     }
 
     pub fn focus_planet(&mut self, sys: &StarSystem, id: u16) {
@@ -224,7 +273,7 @@ impl OrbitCam {
     }
 
     fn enter_free(&mut self, pose: &Transform) {
-        self.free = Some(FreeCam { pos: pose.translation, rot: pose.rotation, dash: 0.0 });
+        self.free = Some(FreeCam { pos: pose.translation, rot: pose.rotation, dash: 0.0, vel: Vec3::ZERO });
         self.blend = None;
     }
 
@@ -319,6 +368,8 @@ pub fn orbit_camera(
     world: Option<Res<ClientWorld>>,
     cam: Option<ResMut<OrbitCam>>,
     mut q: Query<&mut Transform, With<MainCamera>>,
+    mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut looking: Local<bool>,
     mut egui: bevy_egui::EguiContexts,
 ) {
     let (Some(world), Some(mut cam)) = (world, cam) else { return };
@@ -343,23 +394,25 @@ pub fn orbit_camera(
     };
 
     // --- Mode switches (work in every mode) --------------------------------------------------
-    if !ui_keys {
-        if keys.just_pressed(KeyCode::KeyC) {
+    let toggle = std::mem::take(&mut cam.toggle_free);
+    if !ui_keys || toggle {
+        if toggle || (!ui_keys && keys.just_pressed(KeyCode::KeyC)) {
             if cam.is_free() {
                 cam.free_to_orbit(sys);
             } else {
                 cam.enter_free(&t);
             }
         }
-        if keys.just_pressed(KeyCode::Space) {
+        if !ui_keys && keys.just_pressed(KeyCode::Space) {
             cam.system_view();
         }
-        if keys.just_pressed(KeyCode::KeyH)
+        if !ui_keys
+            && keys.just_pressed(KeyCode::KeyH)
             && let Some(h) = world.home_planet()
         {
             cam.focus_planet(sys, h);
         }
-        if keys.just_pressed(KeyCode::Tab) && !sys.planets.is_empty() {
+        if !ui_keys && keys.just_pressed(KeyCode::Tab) && !sys.planets.is_empty() {
             let n = sys.planets.len() as u16;
             let next = match cam.focus {
                 Some(f) if shift => (f + n - 1) % n,
@@ -370,8 +423,19 @@ pub fn orbit_camera(
         }
     }
 
+    // Free camera: right or middle drag looks around, with the cursor held in place meanwhile.
+    let look_button = cam.is_free() && buttons.any_pressed([MouseButton::Right, MouseButton::Middle]);
+    let start_look = look_button && !*looking && !ui_pointer && buttons.any_just_pressed([MouseButton::Right, MouseButton::Middle]);
+    if start_look || (*looking && !look_button) {
+        *looking = start_look;
+        if let Ok(mut c) = cursor.single_mut() {
+            c.grab_mode = if start_look { CursorGrabMode::Locked } else { CursorGrabMode::None };
+            c.visible = !start_look;
+        }
+    }
     if cam.is_free() {
-        *t = free_fly(&mut cam, sys, &keys, ui_keys, drag, wheel, &settings, dt);
+        let look = if *looking { motion.delta } else { Vec2::ZERO };
+        *t = free_fly(&mut cam, sys, &keys, ui_keys, look, wheel, &settings, dt);
         return;
     }
 
@@ -517,28 +581,31 @@ fn free_fly(
     let sun_alt = f.pos.length() - SUN_RADIUS;
     let alt = near.map(|(_, a)| a).unwrap_or(f32::MAX).min(sun_alt).max(0.5);
 
-    // "Up" is away from a nearby planet, the system's up in open space.
-    let up = match near {
+    // "Up" is away from a planet the camera flies close to, the system's up in open space.
+    // Only close to a planet is the horizon levelled; out in space the view turns freely.
+    let (up, level_w) = match near {
         Some((p, a)) => {
             let radial = (f.pos - p.center).normalize_or(Vec3::Y);
             let w = 1.0 - smoothstep(p.radius * 1.5, p.radius * 4.0, a);
-            (Vec3::Y * (1.0 - w) + radial * w).normalize_or(radial)
+            ((Vec3::Y * (1.0 - w) + radial * w).normalize_or(radial), w)
         }
-        None => Vec3::Y,
+        None => (Vec3::Y, 0.0),
     };
 
-    // Look around (middle drag), keep the horizon level.
+    // Look around (right / middle drag): yaw around the current up, pitch around the camera's
+    // own right axis, so in open space it can look anywhere, even over the top.
     if drag != Vec2::ZERO {
-        f.rot = Quat::from_axis_angle(up, -drag.x * 0.003) * f.rot;
+        let yaw_axis = if level_w > 0.0 { up } else { f.rot * Vec3::Y };
+        f.rot = Quat::from_axis_angle(yaw_axis, -drag.x * 0.003) * f.rot;
         let pitched = f.rot * Quat::from_rotation_x(-drag.y * 0.003);
-        if (pitched * Vec3::NEG_Z).dot(up).abs() < 0.995 {
+        if level_w <= 0.0 || (pitched * Vec3::NEG_Z).dot(up).abs() < 0.995 {
             f.rot = pitched;
         }
     }
     let fwd = f.rot * Vec3::NEG_Z;
-    if fwd.dot(up).abs() < 0.995 {
+    if level_w > 0.0 && fwd.dot(up).abs() < 0.995 {
         let level = Transform::default().looking_to(fwd, up).rotation;
-        f.rot = f.rot.slerp(level, 1.0 - (-dt * 5.0).exp());
+        f.rot = f.rot.slerp(level, 1.0 - (-dt * 5.0 * level_w).exp());
     }
 
     // Fly.
@@ -559,9 +626,20 @@ fn free_fly(
             }
         }
     }
-    let boost = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 4.0 } else { 1.0 };
+    let boost = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+        4.0
+    } else if keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+        0.25
+    } else {
+        1.0
+    };
     let speed = alt.clamp(3.0, 1500.0) * settings.camera_speed * boost;
-    f.pos += mv.normalize_or_zero() * speed * dt;
+    // Accelerate / glide to a stop instead of starting and stopping dead.
+    let want = mv.normalize_or_zero() * speed;
+    f.vel += (want - f.vel) * (1.0 - (-dt * 6.0).exp());
+    // Never faster than the altitude allows (coming down to a planet brakes).
+    f.vel = f.vel.clamp_length_max(alt.clamp(3.0, 1500.0) * settings.camera_speed * 4.0);
+    f.pos += f.vel * dt;
     f.dash += wheel * (alt * 0.25).max(1.5);
     let step = f.dash * (1.0 - (-dt * 10.0).exp());
     f.pos += fwd * step;
@@ -577,12 +655,14 @@ fn free_fly(
             if r < floor {
                 f.pos = p.center + d * floor;
                 f.dash = 0.0;
+                f.vel -= d * f.vel.dot(d).min(0.0);
             }
         }
     }
     if f.pos.length() < SUN_RADIUS * 1.2 {
         f.pos = f.pos.normalize_or(Vec3::Z) * SUN_RADIUS * 1.2;
         f.dash = 0.0;
+        f.vel = Vec3::ZERO;
     }
     f.pos = f.pos.clamp_length_max(12_000.0);
 
@@ -698,5 +778,70 @@ mod tests {
         assert!(cam.blend.is_some_and(|(from, w)| from.translation == pose.translation && w == 1.0));
         // The pivot is under the free camera.
         assert!(cam.offset_dir().dot(Vec3::X) > 0.99);
+    }
+
+    #[test]
+    fn clicking_a_planet_from_far_away_flies_to_its_planet_view() {
+        let sys = system();
+        let p = &sys.planets[1];
+        // Free camera far out, looking at the planet.
+        let mut cam = OrbitCam::looking_at_home(&sys, Some(0));
+        let from = p.center + Vec3::new(0.3, 0.4, 1.0).normalize() * p.radius * 12.0;
+        cam.enter_free(&Transform::from_translation(from).looking_at(p.center, Vec3::Y));
+        cam.go_to_planet(&sys, p.id, None);
+        assert!(!cam.is_free());
+        assert_eq!(cam.focus, Some(p.id));
+        assert!(cam.target_dist <= p.radius * 2.8 + 1e-3, "{}", cam.target_dist);
+        // The side facing the free camera, no swing around the globe.
+        assert!(cam.offset_dir().dot((from - p.center).normalize()) > 0.99);
+
+        // From the system view: the clicked spot comes into the middle, eased.
+        let mut cam = OrbitCam::looking_at_home(&sys, Some(0));
+        cam.system_view();
+        let spot = Vec3::new(-0.2, 0.5, 0.84).normalize();
+        cam.go_to_planet(&sys, p.id, Some(spot));
+        assert_eq!(cam.focus, Some(p.id));
+        assert!(cam.offset_dir().dot(spot) > 0.999);
+        assert!(cam.ease_next);
+    }
+
+    #[test]
+    fn free_camera_turns_freely_in_space_and_levels_near_planets() {
+        let sys = system();
+        let keys = ButtonInput::<KeyCode>::default();
+        let settings = Settings::default();
+        let rolled = Quat::from_rotation_z(0.6) * Quat::from_rotation_x(-0.3);
+        let roll_of = |rot: Quat, up: Vec3| (rot * Vec3::X).dot(up).abs();
+
+        // Out in space (far above the system's plane) nothing pulls the view level.
+        let far = Vec3::new(0.0, 4000.0, 0.0);
+        assert!(nearest_planet(&sys, far).is_some_and(|(p, alt)| alt > p.radius * 4.0));
+        let mut cam = OrbitCam::looking_at_home(&sys, None);
+        cam.enter_free(&Transform::from_translation(far).with_rotation(rolled));
+        for _ in 0..60 {
+            free_fly(&mut cam, &sys, &keys, false, Vec2::ZERO, 0.0, &settings, 1.0 / 60.0);
+        }
+        let rot = cam.free.unwrap().rot;
+        assert!(rot.angle_between(rolled) < 1e-3, "kept its roll");
+        // Looking around works over the top (no pitch limit out there).
+        let before = cam.free.unwrap().rot * Vec3::NEG_Z;
+        // 20 × 40 px × 0.003 rad/px = 2.4 rad of pitch.
+        for _ in 0..20 {
+            free_fly(&mut cam, &sys, &keys, false, Vec2::new(0.0, -40.0), 0.0, &settings, 1.0 / 60.0);
+        }
+        let after = cam.free.unwrap().rot * Vec3::NEG_Z;
+        assert!(before.dot(after) < -0.5, "pitched through {before} -> {after}");
+
+        // Close to a planet the horizon levels to its surface.
+        let p = &sys.planets[0];
+        let near = p.center + Vec3::Y * (p.radius + 15.0);
+        let mut cam = OrbitCam::looking_at_home(&sys, None);
+        cam.enter_free(&Transform::from_translation(near).with_rotation(rolled));
+        for _ in 0..120 {
+            free_fly(&mut cam, &sys, &keys, false, Vec2::ZERO, 0.0, &settings, 1.0 / 60.0);
+        }
+        let f = cam.free.unwrap();
+        let up = (f.pos - p.center).normalize();
+        assert!(roll_of(f.rot, up) < 0.02, "levelled: {}", roll_of(f.rot, up));
     }
 }
