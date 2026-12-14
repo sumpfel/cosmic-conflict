@@ -217,6 +217,22 @@ _Last updated: 2026-11-30 (first-person mode, personal ship, session 3 — merge
   it arrives, `Bot::view` must use the player's visibility); bots do not use probes, surveyors or
   infiltrator raids yet; teams / alliances (FFA only); a spectator mode to watch bots.
 
+## Performance baseline (2026-12-14, ticket O1)
+
+`cargo run --release -p cc_bot --example bench` (options `--minutes`, `--seed`): 8 Brutal bots,
+medium system, seed 7, 20 game minutes, peak 733 units / 1625 buildings. Compare before / after
+on the same PC.
+
+| Server work per tick (budget 50 ms) | p50 | p99 | max |
+|---|---|---|---|
+| whole tick | 3.39 ms | 11.70 ms | 40.82 ms |
+| bots | 0.48 ms | 4.16 ms | 25.38 ms |
+| simulation | 2.39 ms | 7.73 ms | 34.89 ms |
+| snapshot + encode | 0.11 ms | 0.27 ms | 5.85 ms |
+
+Snapshots: 501.6 KB/s per client (largest 86.8 KB), 4.0 MB/s server upload for 8 clients.
+Network sends are not timed. Client FPS with 8 players: not measured yet.
+
 ## Roadmap
 
 1. ~~**Computer opponents**~~ (session 3); teams and alliances, spectators.
