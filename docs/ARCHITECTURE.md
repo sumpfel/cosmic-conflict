@@ -137,21 +137,23 @@ auras and the sensor API.
 | `net.rs` | connection thread, message pump, embedded server (`HostedServer`: skirmish auto-start, bots sent after joining so the host keeps seat 0 and its colour), `LanBrowser` (discovery), `lan_address`, `CC_AUTOSTART` |
 | `settings.rs` | persisted settings (RON in the OS config dir): name, address, recent addresses, colour, volume, camera speed, `Graphics` (preset + options), `HostSetup` (last match setup and bots) |
 | `audio.rs` | sound effects through the `Sound` resource |
-| `ui/menu.rs` | pages scroll and fall back to one column below ~980 pt width (`page`, `page_area`, `two_columns`); main menu (cards, name, colour), setup screen for skirmish / host (system settings with 🎲, opponents list, network), join screen (LAN list, direct connect, recent), lobby (players + editable bots, colours, chat, system settings), loading screen with the players |
-| `ui/mod.rs` | style (fonts 16.5 / 13.5 / 24 pt), `apply_ui_scale`: egui zoom = min(window height / 900, width / 1100) clamped to 1–2.4, × the player's "Interface size" (`Settings::ui_scale`, 75–200 %); keyboard zoom off |
-| `ui/preview.rs` | top-down map of the system the settings generate (cached), home worlds in player colours |
-| `ui/settings_window.rs` | settings window (graphics presets and options, volume, camera speed), from the main menu and the in-game menu |
-| `ui/hud.rs` | resources, planet list, selection panel (build menu grouped by category, train, lab research, unit stats: armour, shields, weapon, sensors, auras), research tree window (tiers × field lanes, prerequisite paths painted with egui), notices, planet labels, end screen |
-| `game/scene.rs` | camera (HDR, TonyMcMapface), star field, sun (surface + corona shader), point light and directional shadow light, menu backdrop |
+| `ui/menu.rs` | every screen has the navigation bar (logo, crumbs, version) and a page head (label, display title, lead); pages scroll and fall back to one column below ~980 pt width (`page`, `page_area`, `two_columns`, `page_foot`); main menu (title over the globe with a left shade, numbered rows, readout bar with name, colour swatches and controls), setup screen for skirmish / host (numbered sections: system settings as segmented choices with a die each, opponents list, network), join screen (LAN table, direct connect, recent), lobby (players + editable bots, colours, chat, system settings), loading screen with the players |
+| `ui/mod.rs` | applies the theme once (the UI systems wait one frame, egui binds new fonts only at the next pass), `apply_ui_scale`: egui zoom = min(window height / 900, width / 1100) clamped to 1–2.4, × the player's "Interface size" (`Settings::ui_scale`, 75–200 %); keyboard zoom off; resource and player colours |
+| `ui/preview.rs` | top-down map of the system the settings generate (cached), drawn as a figure with crop marks and a caption; home worlds in player colours |
+| `ui/theme.rs` | the look of the website (`website/css/style.css`): colour tokens (ink, lines, paper, dim, faint, one signal orange), square corners, hairlines, no shadows; fonts embedded from `assets/fonts` (Archivo variable font as regular / semibold / bold / wide display via `FontTweak::coords`, IBM Plex Mono for labels); widgets shared by menu and HUD: section heads, primary / secondary buttons, menu rows, nav links, segmented choices, mode cells, swatches, die, ×, tags, key caps, stat bars, progress cells, build tiles, text fields with a focus line, readout cells, crop marks, shades |
+| `ui/settings_window.rs` |
+| `ui/hud.rs` | top bar as a readout (stock + income per resource, population) with nav links (Commander, Research, Menu; active ones underlined), camera strip under it (location, Free cam / System / Home), selection panel with crop marks (head, hull / shield bars, stats table, build / train / research tiles with prices, queues), research tree window (tiers × numbered field lanes, prerequisite paths, square nodes coloured by state), notices on the right under the camera strip (coloured edge by kind), first-person and ship panels, planet labels (only your own presence; positions divided by the egui zoom), in-game menu and end screen as menu rows. No planet list: who holds which planet is hidden information |
+| `game/scene.rs` | camera (HDR, TonyMcMapface, `BASE_EV100`), sun (surface + corona shader), point light and directional shadow light, menu backdrop |
+| `game/sky.rs` | deep-space sky on a sphere following the camera: galaxy + nebulae baked once into a 6 × 512² RGBA16F cube map on threads (Rust port of the shader noise), stars and distant galaxies per pixel in `sky.wesl` |
 | `game/planet_mesh.rs` | displaced icosphere (40–79 subdivisions by setting) with biome vertex colours; UV0 = (cavity, sea mask) |
-| `game/planet_render.rs` | planet / atmosphere / sun materials and their per-planet parameters, planet spawning, the sun light rig (point ↔ directional shadow light, cascades), applying the graphics settings (MSAA / FXAA, bloom, shadow map, depth prepass) |
+| `game/planet_render.rs` | planet / atmosphere / sun materials and their per-planet parameters, planet spawning, the sun light rig (point ↔ directional shadow light, cascades), applying the graphics settings (MSAA / FXAA, bloom, shadow map, depth prepass), eye adaptation (`adapt_exposure`) |
 | `game/models.rs` | `Models`: parts (mesh + one material or one per player colour) per model key; primitive fallbacks built at start-up |
 | `game/model_assets.rs` | loads the Blender GLBs + baked AO maps, decodes/mip-maps the CC0 textures on a thread, builds slot materials from `models/materials.ron`, swaps them into `Models` (`ready`) |
 | `game/world.rs` | `ClientWorld`: applies snapshots, effective stats per player, spawns/despawns visuals, interpolates movement |
 | `game/loading.rs` | regenerates the system on a background thread, spawns planets and deposits, sends the hash |
-| `game/camera.rs` | planet view pivoting on a surface point (heading + tilt, parallel-transport panning, stays out of terrain and buildings), system view around the sun, free-flying camera; eased mode switches |
+| `game/camera.rs` | planet view pivoting on a surface point (heading + tilt, parallel-transport panning, stays out of terrain and buildings), system view around the sun, free-flying camera (right / middle drag look with the cursor held, inertia, levels to a planet only close to it), `go_to_planet` for clicks on planets; eased mode switches |
 | `game/first_person.rs` | first-person mode: waits for the server's avatar, cursor lock, mouse look, walking on the sphere, jumping, climbing (one slope rule over terrain + building boxes from the GLB bounds), gravity ∝ planet radius, position reports, back to the planet view on Esc / death; disables `orbit_camera` and `handle_input` while walking |
-| `game/input.rs` | picking (screen-space, occluded by planets), selection, orders, placement ghost, overlays (health and shield bars, sensor range rings) |
+| `game/input.rs` | picking (screen-space, occluded by planets), selection, orders (free camera: on right release without a drag), placement ghost, planet under the cursor (`planet_under_cursor`: globe, ≥ 22 px disc or label) → click flies there, overlays (health and shield bars, sensor range rings, hovered planet ring) |
 | `game/effects.rs` | tracers per damage kind (kinetic streaks, laser beams, ion arcs, plasma bolts; explosive / plasma impacts), explosions, order pings |
 
 Bevy notes: `Sphere::mesh().ico(n)` subdivides each edge **linearly** (n ≤ 79); systems may have
@@ -163,10 +165,11 @@ at most 16 parameters (group them in tuples); `egui::TopBottomPanel` no longer e
 - Shaders are **WESL** (Bevy 0.20): `import bevy_pbr::render::...`, the material group is
   `@group(constants::MATERIAL_BIND_GROUP)`, `@if(DEF)` for shader defs, `super::planet_common`
   for the shared module (noise with analytic derivatives, ray / sphere, the cloud field).
-- `PlanetParams` (11 × vec4, Rust and WGSL must match) per planet: centre + radius, rotation,
+- `PlanetParams` (12 × vec4, Rust and WGSL must match) per planet: centre + radius, rotation,
   relief / sea height / sea kind, sun direction + illuminance, shadow mix, atmosphere tint /
   density / top / scale height / haze, rock colour, cloud colour / coverage / height / opacity,
-  quality (surface level, view and light steps, cloud octaves). `base_params` fills the static
+  quality (surface level, view and light steps, cloud octaves), view (air density along view
+  rays: thinned close to the ground so close-ups are not drowned in haze). `base_params` fills the static
   part from the biome; `update_planet_materials` writes the rest every frame (only uploads when
   something changed noticeably).
 - **Lighting split**: planet surfaces, atmospheres and clouds light themselves from the sun at
@@ -179,7 +182,11 @@ at most 16 parameters (group them in tuples); `egui::TopBottomPanel` no longer e
   front faces from outside and back faces from inside, marches from the camera to the ground /
   scene depth (`DepthPrepass` on the camera while the atmosphere or clouds are on) and writes
   premultiplied colour (alpha = cloud cover and extinction).
-- Things that must not cast sun shadows: everything near the sun (corona, star field),
+- **Eye adaptation** (`adapt_exposure`): `exposure_boost(mu, altitude, radius)` opens the
+  camera exposure by up to 2 stops when the camera is close (< ~2 R) to a planet and looks at
+  ground with a low sun or none (twilight, night), +¼ stop on sunlit ground; eased over ~0.4 s.
+  Planet and atmosphere shaders multiply by `view.exposure`, so everything follows.
+- Things that must not cast sun shadows: everything near the sun (corona, sky sphere),
   atmosphere shells. `AlphaMode::Add` shaders must return alpha 0 (premultiplied blending).
 
 ## 3D asset pipeline (Blender + Python)

@@ -10,6 +10,7 @@ pub mod models;
 pub mod planet_mesh;
 pub mod planet_render;
 pub mod scene;
+pub mod sky;
 pub mod world;
 
 use bevy::prelude::*;
@@ -20,11 +21,12 @@ pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(planet_render::PlanetRenderPlugin)
+        app.add_plugins((planet_render::PlanetRenderPlugin, sky::SkyPlugin))
             .init_resource::<input::Selection>()
             .init_resource::<input::Placement>()
             .init_resource::<input::Drag>()
             .init_resource::<input::Hover>()
+            .init_resource::<input::PlanetHover>()
             .init_resource::<effects::Effects>()
             .init_resource::<first_person::FirstPerson>()
             .add_systems(OnExit(AppState::InGame), first_person::reset)

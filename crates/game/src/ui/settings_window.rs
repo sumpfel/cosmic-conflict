@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use egui::{Align2, RichText};
 
-use super::DIM;
+use super::theme::{self, DIM, PAPER, caps, label};
 use crate::settings::{AntiAliasing, Graphics, Level, Settings};
 
 #[derive(Resource, Default)]
@@ -19,15 +19,24 @@ const SURFACE: [Level; 4] = [Level::Low, Level::Medium, Level::High, Level::Ultr
 const MESH: [Level; 3] = [Level::Low, Level::Medium, Level::High];
 
 /// One option: name, a drop-down with `options`, and what the chosen step does.
-fn level_row(ui: &mut egui::Ui, label: &str, value: &mut Level, options: &[Level], help: fn(Level) -> &'static str) {
-    ui.label(label);
-    egui::ComboBox::from_id_salt(label).selected_text(value.label()).width(110.0).show_ui(ui, |ui| {
+fn level_row(ui: &mut egui::Ui, name: &str, value: &mut Level, options: &[Level], help: fn(Level) -> &'static str) {
+    row_label(ui, name);
+    egui::ComboBox::from_id_salt(name).selected_text(value.label()).width(110.0).show_ui(ui, |ui| {
         for l in options {
             ui.selectable_value(value, *l, l.label()).on_hover_text(help(*l));
         }
     });
     ui.label(RichText::new(help(*value)).small().color(DIM));
     ui.end_row();
+}
+
+/// The name column of a settings grid.
+fn row_label(ui: &mut egui::Ui, name: &str) -> egui::Response {
+    ui.allocate_ui_with_layout(egui::vec2(150.0, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_width(150.0);
+        ui.label(label(name))
+    })
+    .inner
 }
 
 pub fn settings_ui(
@@ -50,27 +59,31 @@ pub fn settings_ui(
     let mut s = settings.clone();
     let mut open = true;
     let mut close = keys.just_pressed(KeyCode::Escape);
-    egui::Window::new("Settings")
+    egui::Window::new(caps("Settings", 12.5).color(DIM))
+        .id(egui::Id::new("settings_window"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(&ctx, |ui| {
-            ui.set_width(560.0);
-            ui.heading("Graphics");
+            ui.set_width(600.0);
+            theme::section(ui, "01", "Graphics");
             ui.horizontal(|ui| {
-                ui.label("Preset:");
-                for l in Graphics::PRESETS {
-                    if ui.selectable_label(s.graphics.preset == Some(l), l.label()).clicked() {
-                        s.graphics = Graphics::preset(l);
-                    }
+                row_label(ui, "Preset");
+                let mut preset = s.graphics.preset;
+                let all: Vec<Option<Level>> = Graphics::PRESETS.iter().map(|l| Some(*l)).collect();
+                if theme::segments(ui, &mut preset, &all, |l| l.map(|l| l.label()).unwrap_or("Custom"), true)
+                    && let Some(l) = preset
+                {
+                    s.graphics = Graphics::preset(l);
                 }
                 if s.graphics.preset.is_none() {
-                    ui.label(RichText::new("Custom").italics().color(DIM));
+                    ui.add_space(6.0);
+                    theme::tag(ui, "custom", PAPER);
                 }
             });
             ui.label(RichText::new("Low and Medium are meant for laptops and older graphics cards.").small().color(DIM));
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             let before = s.graphics;
             egui::Grid::new("graphics_grid").num_columns(3).spacing([14.0, 8.0]).show(ui, |ui| {
                 let g = &mut s.graphics;
@@ -102,7 +115,7 @@ pub fn settings_ui(
                     Level::Ultra => "finest cloud detail",
                 });
                 level_row(ui, "Planet mesh", &mut g.planet_mesh, &MESH, |_| "applies to the next match");
-                ui.label("Anti-aliasing");
+                row_label(ui, "Anti-aliasing");
                 egui::ComboBox::from_id_salt("aa").selected_text(g.antialiasing.label()).width(110.0).show_ui(ui, |ui| {
                     for a in AntiAliasing::ALL {
                         ui.selectable_value(&mut g.antialiasing, a, a.label());
@@ -110,7 +123,7 @@ pub fn settings_ui(
                 });
                 ui.label(RichText::new("smooth edges").small().color(DIM));
                 ui.end_row();
-                ui.label("Bloom");
+                row_label(ui, "Bloom");
                 ui.checkbox(&mut g.bloom, "");
                 ui.label(RichText::new("glow around the sun, engines and lights").small().color(DIM));
                 ui.end_row();
@@ -118,37 +131,43 @@ pub fn settings_ui(
             if s.graphics != before {
                 s.graphics.preset = None;
             }
-            ui.add_space(6.0);
-            ui.separator();
-            ui.heading("Sound and camera");
+            ui.add_space(16.0);
+            theme::section(ui, "02", "Sound, camera, interface");
             egui::Grid::new("misc_grid").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                ui.label("Volume");
+                row_label(ui, "Volume");
                 ui.add(egui::Slider::new(&mut s.volume, 0.0..=1.0).show_value(true));
                 ui.end_row();
-                ui.label("Camera speed");
+                row_label(ui, "Camera speed");
                 ui.add(egui::Slider::new(&mut s.camera_speed, 0.3..=3.0));
                 ui.end_row();
-                ui.label("Interface size").on_hover_text("Grows with the window on its own; this makes everything bigger or smaller on top");
+                row_label(ui, "Interface size").on_hover_text("Grows with the window on its own; this makes everything bigger or smaller on top");
                 ui.horizontal(|ui| {
                     // Steps instead of a slider: the slider would move under the pointer.
                     let i = crate::settings::UI_SCALES.iter().position(|v| (*v - s.ui_scale).abs() < 0.01).unwrap_or(2);
-                    if ui.add_enabled(i > 0, egui::Button::new(RichText::new("A−").size(14.0))).clicked() {
+                    if ui.add_enabled(i > 0, egui::Button::new(RichText::new("A−").size(14.0)).min_size(egui::vec2(36.0, 30.0))).clicked() {
                         s.ui_scale = crate::settings::UI_SCALES[i - 1];
                     }
-                    ui.label(RichText::new(format!("{:.0} %", s.ui_scale * 100.0)).strong());
-                    if ui.add_enabled(i + 1 < crate::settings::UI_SCALES.len(), egui::Button::new(RichText::new("A+").size(18.0))).clicked() {
+                    ui.label(theme::mono(format!("{:.0} %", s.ui_scale * 100.0), 15.0).color(PAPER));
+                    if ui.add_enabled(i + 1 < crate::settings::UI_SCALES.len(), egui::Button::new(RichText::new("A+").size(18.0)).min_size(egui::vec2(36.0, 30.0))).clicked() {
                         s.ui_scale = crate::settings::UI_SCALES[i + 1];
                     }
-                    if (s.ui_scale - 1.0).abs() > 0.01 && ui.small_button("Reset").clicked() {
+                    if (s.ui_scale - 1.0).abs() > 0.01 && theme::small_button(ui, "Reset", DIM).clicked() {
                         s.ui_scale = 1.0;
                     }
                 });
                 ui.end_row();
             });
-            ui.add_space(8.0);
-            if ui.button("Close").clicked() {
-                close = true;
-            }
+            ui.add_space(16.0);
+            theme::hairline(ui);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Changes apply at once and are saved.").small().color(DIM));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme::button(ui, "Close", 110.0, 36.0).clicked() {
+                        close = true;
+                    }
+                });
+            });
         });
     let graphics_changed = s.graphics != settings.graphics;
     let scale_changed = s.ui_scale != settings.ui_scale;

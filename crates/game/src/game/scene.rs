@@ -1,18 +1,16 @@
-//! The space scene: camera, star field, the sun and its light, and the home-screen backdrop.
+//! The space scene: camera, the deep-space sky (`sky.rs`), the sun and its light, and the
+//! home-screen backdrop.
 
-use bevy::asset::RenderAssetUsages;
 use bevy::camera::{Exposure, Hdr};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{CascadeShadowConfigBuilder, ShadowFilteringMethod};
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use cc_core::rng::Rng;
 use cc_core::system::{Biome, Planet, SUN_RADIUS};
 
 use super::models::Models;
 use super::planet_mesh::planet_mesh;
-use super::planet_render::{PlanetAssets, SUN_COLOR, SunMaterial, SunShadowLight, spawn_planet_visual};
+use super::planet_render::{BASE_EV100, PlanetAssets, SUN_COLOR, SunMaterial, SunShadowLight, spawn_planet_visual};
 use crate::settings::Settings;
 
 #[derive(Component)]
@@ -29,56 +27,9 @@ pub struct SunLight;
 
 pub const STAR_DISTANCE: f32 = 40_000.0;
 
-/// Thousands of small, coloured, unlit star quads on a huge sphere that follows the camera,
-/// denser along a tilted "galactic" band.
-fn star_mesh() -> Mesh {
-    let mut rng = Rng::new(0x57A2);
-    let mut pos: Vec<[f32; 3]> = Vec::new();
-    let mut col: Vec<[f32; 4]> = Vec::new();
-    let mut idx: Vec<u32> = Vec::new();
-    let band = Vec3::new(0.25, 1.0, 0.35).normalize();
-    for i in 0..9000 {
-        let mut d = Vec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
-        if d.length_squared() > 1.0 || d.length_squared() < 1e-4 {
-            continue;
-        }
-        d = d.normalize();
-        if i % 5 < 2 {
-            // Pull towards the band plane.
-            let off = d.dot(band);
-            d = (d - band * off * 0.85).normalize();
-        }
-        let c = d * STAR_DISTANCE;
-        let t = d.any_orthonormal_vector();
-        let b = d.cross(t);
-        let bright = rng.f32().powf(6.0);
-        let size = 10.0 + bright * 22.0;
-        let temp = rng.f32();
-        let tint = if temp < 0.2 {
-            [1.0, 0.75, 0.55]
-        } else if temp < 0.45 {
-            [0.7, 0.8, 1.0]
-        } else {
-            [1.0, 0.97, 0.92]
-        };
-        let lum = 0.5 + bright * 25.0;
-        let base = pos.len() as u32;
-        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            pos.push((c + (t * sx + b * sy) * size).to_array());
-            col.push([tint[0] * lum, tint[1] * lum, tint[2] * lum, 1.0]);
-        }
-        idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
-    }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
-        .with_inserted_indices(Indices::U32(idx))
-}
-
 pub fn setup_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut sun_materials: ResMut<Assets<SunMaterial>>,
 ) {
     // Anti-aliasing, bloom and the shadow filter follow the graphics settings
@@ -92,19 +43,12 @@ pub fn setup_scene(
         Projection::Perspective(PerspectiveProjection { fov: 0.8, near: 0.2, far: STAR_DISTANCE * 1.5, ..default() }),
         Tonemapping::TonyMcMapface,
         Bloom::NATURAL,
-        Exposure { ev100: 9.7 },
+        Exposure { ev100: BASE_EV100 },
         Msaa::Sample4,
         Transform::from_xyz(0.0, 300.0, 1200.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.55, 0.65, 1.0), brightness: 120.0, ..default() });
 
-    commands.spawn((
-        StarField,
-        Mesh3d(meshes.add(star_mesh())),
-        MeshMaterial3d(materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, ..default() })),
-        Transform::default(),
-        bevy::light::NotShadowCaster,
-    ));
 
     // The sun: a boiling emissive sphere, a soft corona and the light of the whole system.
     let sun_color = Vec3::new(90.0, 55.0, 20.0);

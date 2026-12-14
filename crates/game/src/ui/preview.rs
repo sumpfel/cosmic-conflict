@@ -7,7 +7,8 @@ use cc_core::settings::MatchSettings;
 use cc_core::system::{Biome, SUN_RADIUS, StarSystem, generate};
 use egui::{Align2, Color32, FontId, Stroke};
 
-use super::{DIM, player_color32};
+use super::player_color32;
+use super::theme::{self, DIM, FAINT, INK, LINE, LINE_2, SIGNAL};
 
 /// The last generated system (generation takes a few milliseconds; settings rarely change).
 #[derive(Resource, Default)]
@@ -44,14 +45,20 @@ pub fn biome_color(b: Biome) -> Color32 {
 pub fn system_preview(ui: &mut egui::Ui, cache: &mut PreviewCache, settings: &MatchSettings, players: usize, colors: &[u8], size: f32) {
     let players = players.max(1);
     let sys = cache.get(settings, players);
-    let (full, resp) = ui.allocate_exact_size(egui::vec2(size, size + 18.0), egui::Sense::hover());
+    let (full, resp) = ui.allocate_exact_size(egui::vec2(size, size + 22.0), egui::Sense::hover());
     let rect = egui::Rect::from_min_size(full.min, egui::vec2(size, size));
     let painter = ui.painter_at(full);
     let c = rect.center();
-    painter.circle_filled(c, size * 0.5, Color32::from_rgb(5, 8, 16));
-    painter.circle_stroke(c, size * 0.5 - 0.5, Stroke::new(1.0, Color32::from_rgba_premultiplied(90, 200, 255, 50)));
+    // A figure with crop marks (website `.fig`) around a round chart.
+    painter.rect_filled(rect, 0.0, INK);
+    theme::corner_marks(&painter, rect, 12.0, LINE_2);
+    painter.circle_stroke(c, size * 0.5 - 6.0, Stroke::new(1.0, LINE));
+    painter.hline(rect.left() + 6.0..=rect.left() + 18.0, c.y, Stroke::new(1.0, LINE_2));
+    painter.hline(rect.right() - 18.0..=rect.right() - 6.0, c.y, Stroke::new(1.0, LINE_2));
+    painter.vline(c.x, rect.top() + 6.0..=rect.top() + 18.0, Stroke::new(1.0, LINE_2));
+    painter.vline(c.x, rect.bottom() - 18.0..=rect.bottom() - 6.0, Stroke::new(1.0, LINE_2));
     let extent = sys.planets.iter().map(|p| p.center.length() + p.radius).fold(SUN_RADIUS, f32::max) * 1.08;
-    let scale = size * 0.5 / extent;
+    let scale = (size * 0.5 - 8.0) / extent;
     let to_screen = |v: Vec3| c + egui::vec2(v.x, v.z) * scale;
     // Faint stars.
     for i in 0..60u32 {
@@ -64,7 +71,7 @@ pub fn system_preview(ui: &mut egui::Ui, cache: &mut PreviewCache, settings: &Ma
     // The ring the home planets sit on.
     if let Some(home) = sys.planets.iter().find(|p| p.home.is_some()) {
         let r = egui::vec2(home.center.x, home.center.z).length() * scale;
-        painter.circle_stroke(c, r, Stroke::new(1.0, Color32::from_white_alpha(18)));
+        painter.circle_stroke(c, r, Stroke::new(1.0, Color32::from_white_alpha(22)));
     }
     // Sun with a glow.
     let sun_r = (SUN_RADIUS * scale).max(5.0);
@@ -97,13 +104,13 @@ pub fn system_preview(ui: &mut egui::Ui, cache: &mut PreviewCache, settings: &Ma
         }
     }
     let neutrals = sys.planets.iter().filter(|p| p.home.is_none()).count();
-    painter.text(
-        full.center_bottom(),
-        Align2::CENTER_BOTTOM,
-        format!("{} home worlds · {} neutral planets", players, neutrals),
-        FontId::proportional(13.5),
-        DIM,
-    );
+    // Caption (website `figcaption`): a signal tag, then the facts.
+    let tag = theme::caps_galley(&painter, "Map", 11.0);
+    let text = theme::caps_galley(&painter, &format!("{players} home · {neutrals} neutral"), 11.0);
+    let y = full.bottom() - tag.size().y;
+    let tag_w = tag.size().x;
+    painter.galley(egui::pos2(rect.left(), y), tag, SIGNAL);
+    painter.galley(egui::pos2(rect.left() + tag_w + 8.0, y), text, FAINT);
     if let Some(t) = tip {
         resp.on_hover_text(t);
     }

@@ -29,6 +29,8 @@ struct PlanetParams {
     cloud2: vec4<f32>,
     // x: surface quality 0..4, y: view ray steps, z: light ray steps, w: cloud octaves
     quality: vec4<f32>,
+    // x: air density along view rays (1 from orbit, thinner close to the ground: less haze)
+    view: vec4<f32>,
 };
 
 fn quat_rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {

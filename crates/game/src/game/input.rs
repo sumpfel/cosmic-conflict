@@ -1,7 +1,9 @@
 //! Mouse & keyboard in the match: picking, selection (click, box, double click), context
-//! commands (move / attack / help build), building placement with a live ghost, and the
-//! selection rings, health / shield bars and sensor ranges.
+//! commands (move / attack / help build), building placement with a live ghost, clicking planets
+//! to fly to them, and the selection rings, health / shield bars, sensor ranges and the ring
+//! around a planet under the cursor.
 
+use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use cc_core::content::{BuildingKind, ContentDb, Domain, Sensors};
@@ -33,6 +35,9 @@ pub struct Drag {
     pub start: Option<Vec2>,
     pub current: Vec2,
     last_click: Option<(f64, EntityId)>,
+    /// Mouse travel since the right button went down (free camera: a drag looks around, a click
+    /// gives the order on release).
+    right_travel: Option<f32>,
 }
 
 impl Drag {
@@ -44,6 +49,60 @@ impl Drag {
 /// The entity under the cursor.
 #[derive(Resource, Default)]
 pub struct Hover(pub Option<EntityId>);
+
+/// The planet a left click would fly to (highlighted by a ring and its label).
+#[derive(Resource, Default)]
+pub struct PlanetHover(pub Option<u16>);
+
+/// Where a planet's name label floats (also what `planet_under_cursor` accepts as a hit).
+pub fn label_anchor(p: &cc_core::system::Planet) -> Vec3 {
+    p.center + Vec3::Y * (p.radius + 6.0)
+}
+
+/// Smallest pick radius around a planet on screen (logical pixels): far planets stay clickable.
+const MIN_PLANET_PICK_PX: f32 = 22.0;
+
+/// The planet under the cursor: the globe the ray hits, else the nearest planet whose disc on
+/// screen (at least `MIN_PLANET_PICK_PX`) or name label contains the cursor.
+pub fn planet_under_cursor(
+    world: &ClientWorld,
+    cam: &Camera,
+    cam_t: &GlobalTransform,
+    cursor: Vec2,
+    ground: Option<(u16, Vec3)>,
+) -> Option<u16> {
+    if let Some((p, _)) = ground {
+        return Some(p);
+    }
+    let eye = cam_t.translation();
+    let right = cam_t.right().as_vec3();
+    let mut best: Option<(f32, u16)> = None;
+    for p in &world.system.planets {
+        let Ok(c) = cam.world_to_viewport(cam_t, p.center) else { continue };
+        if (p.center - eye).dot(cam_t.forward().as_vec3()) <= 0.0 {
+            continue;
+        }
+        let r_px = cam.world_to_viewport(cam_t, p.center + right * p.radius).map(|e| e.distance(c)).unwrap_or(0.0);
+        let on_disc = cursor.distance(c) < (r_px * 1.1).max(MIN_PLANET_PICK_PX);
+        let on_label = cam.world_to_viewport(cam_t, label_anchor(p)).is_ok_and(|l| {
+            let d = cursor - l;
+            d.x.abs() < 60.0 && d.y > -40.0 && d.y < 4.0
+        });
+        if on_disc || on_label {
+            let dist = eye.distance(p.center);
+            if best.is_none_or(|(b, _)| dist < b) {
+                best = Some((dist, p.id));
+            }
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
+/// A click on this planet flies there (instead of selecting on it): always in the system view
+/// and the free camera, otherwise for planets other than the one in view.
+fn navigates_to(orbit: Option<&OrbitCam>, planet: u16) -> bool {
+    orbit.is_some_and(|o| o.is_free() || o.focus != Some(planet))
+}
 
 fn occluded(world: &ClientWorld, eye: Vec3, target: Vec3) -> bool {
     let d = target - eye;
@@ -180,6 +239,7 @@ pub fn handle_input(
     net: Res<Net>,
     mut orbit: Option<ResMut<OrbitCam>>,
     (mut selection, mut placement, mut drag, mut hover): (ResMut<Selection>, ResMut<Placement>, ResMut<Drag>, ResMut<Hover>),
+    (mut planet_hover, motion): (ResMut<PlanetHover>, Res<AccumulatedMouseMotion>),
     (mut fx, mut sound): (ResMut<Effects>, ResMut<Sound>),
     mut ghost_q: Query<(&mut Transform, &mut Visibility)>,
     mut egui: bevy_egui::EguiContexts,
@@ -198,6 +258,14 @@ pub fn handle_input(
         _ => None,
     };
     let ground = ray.and_then(|r| world.system.pick(r.origin, r.direction.as_vec3()));
+    // A planet to fly to under the cursor (not while placing a building or over a unit).
+    planet_hover.0 = match (cursor, ui_pointer, hover.0, placement.kind) {
+        (Some(c), false, None, None) => {
+            planet_under_cursor(&world, cam, cam_t, c, ground).filter(|p| navigates_to(orbit.as_deref(), *p))
+        }
+        _ => None,
+    };
+    let free_cam = orbit.as_ref().is_some_and(|o| o.is_free());
 
     if !ui_keys && keys.just_pressed(KeyCode::Escape) {
         if placement.kind.is_some() {
@@ -359,6 +427,13 @@ pub fn handle_input(
                 selection.0 = vec![id];
             }
             sound.ui(Sfx::Select);
+        } else if let Some(planet) = planet_hover.0
+            && let Some(o) = orbit.as_mut()
+        {
+            // Fly to the planet (the selection stays: ships can be sent there next).
+            o.go_to_planet(&world.system, planet, ground.filter(|(g, _)| *g == planet).map(|(_, d)| d));
+            planet_hover.0 = None;
+            sound.ui(Sfx::Click);
         } else if let Some((planet, _)) = ground {
             // Double click on a planet focuses it; a single click clears the selection.
             let now = time.elapsed_secs_f64();
@@ -378,7 +453,23 @@ pub fn handle_input(
     }
 
     // --- Orders --------------------------------------------------------------------------------
-    if buttons.just_pressed(MouseButton::Right) && !ui_pointer {
+    // The free camera looks around with a right drag: there the order is given on release, and
+    // only if the mouse hardly moved.
+    if buttons.just_pressed(MouseButton::Right) {
+        drag.right_travel = (!ui_pointer).then_some(0.0);
+    }
+    if let Some(t) = drag.right_travel.as_mut() {
+        *t += motion.delta.length();
+    }
+    let right_click = if free_cam {
+        buttons.just_released(MouseButton::Right) && drag.right_travel.take().is_some_and(|t| t < 6.0)
+    } else {
+        buttons.just_pressed(MouseButton::Right) && !ui_pointer
+    };
+    if buttons.just_released(MouseButton::Right) {
+        drag.right_travel = None;
+    }
+    if right_click {
         let mine: Vec<EntityId> =
             selection.0.iter().copied().filter(|id| world.units.get(id).is_some_and(|u| u.snap.owner == world.me)).collect();
         if mine.is_empty() {
@@ -472,18 +563,29 @@ fn range_ring(gizmos: &mut Gizmos, world: &ClientWorld, planet: Option<u16>, at:
 }
 
 /// Selection rings, hover ring, health / shield / construction bars and the sensor ranges of
-/// selected own units and buildings.
+/// selected own units and buildings, and the ring around a planet a click would fly to.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_overlays(
     world: Option<Res<ClientWorld>>,
     content: Res<Content>,
     selection: Res<Selection>,
     hover: Res<Hover>,
+    planet_hover: Res<PlanetHover>,
+    time: Res<Time>,
     cam_q: Query<&GlobalTransform, With<MainCamera>>,
     mut gizmos: Gizmos,
 ) {
     let Some(world) = world else { return };
     let Ok(cam_t) = cam_q.single() else { return };
     let eye = cam_t.translation();
+    // A planet a click would fly to: two rings facing the camera, the outer one breathing.
+    if let Some(p) = planet_hover.0.and_then(|id| world.system.planet(id)) {
+        let facing = Quat::from_rotation_arc(Vec3::Z, (eye - p.center).normalize_or(Vec3::Z));
+        let pulse = 0.5 + 0.5 * (time.elapsed_secs() * 4.0).sin();
+        let r = p.radius + p.relief;
+        gizmos.circle(Isometry3d::new(p.center, facing), r * 1.12, Color::srgba(0.55, 0.85, 1.0, 0.85));
+        gizmos.circle(Isometry3d::new(p.center, facing), r * (1.2 + 0.04 * pulse), Color::srgba(0.55, 0.85, 1.0, 0.25 + 0.3 * pulse));
+    }
     let right = cam_t.right().as_vec3();
     let content = &content.0;
     let ring = |g: &mut Gizmos, pos: Vec3, up: Vec3, r: f32, c: Color| {
