@@ -14,14 +14,14 @@ pub enum SystemSize {
 impl SystemSize {
     pub const ALL: [SystemSize; 4] = [SystemSize::Small, SystemSize::Medium, SystemSize::Large, SystemSize::Huge];
 
-    /// Neutral planets per player (the system is rotationally symmetric, so every player gets
-    /// the same neighbourhood).
-    pub fn neutrals_per_player(self) -> usize {
+    /// Fewest and most neutral planets per player; the seed picks the count in between (the
+    /// system is rotationally symmetric, so every player gets the same neighbourhood).
+    pub fn neutrals_per_player(self) -> (usize, usize) {
         match self {
-            SystemSize::Small => 1,
-            SystemSize::Medium => 2,
-            SystemSize::Large => 3,
-            SystemSize::Huge => 4,
+            SystemSize::Small => (1, 2),
+            SystemSize::Medium => (2, 3),
+            SystemSize::Large => (3, 5),
+            SystemSize::Huge => (4, 6),
         }
     }
 

@@ -85,6 +85,25 @@ fn palette(b: Biome) -> Palette {
             peak: [0.66, 0.64, 0.61],
             polar: [0.75, 0.74, 0.72],
         },
+        // Giants: `low` / `high` are the two cloud band colours, `peak` the storms.
+        Biome::GasGiant => Palette {
+            deep: [0.0; 3],
+            shallow: [0.0; 3],
+            shore: [0.0; 3],
+            low: [0.80, 0.66, 0.46],
+            high: [0.55, 0.32, 0.18],
+            peak: [0.72, 0.28, 0.14],
+            polar: [0.42, 0.38, 0.34],
+        },
+        Biome::IceGiant => Palette {
+            deep: [0.0; 3],
+            shallow: [0.0; 3],
+            shore: [0.0; 3],
+            low: [0.36, 0.58, 0.86],
+            high: [0.20, 0.38, 0.74],
+            peak: [0.10, 0.18, 0.45],
+            polar: [0.50, 0.68, 0.88],
+        },
         Biome::Toxic => Palette {
             deep: [0.25, 0.55, 0.05],
             shallow: [0.45, 0.80, 0.10],
@@ -106,12 +125,17 @@ pub fn atmosphere(b: Biome) -> Option<[f32; 3]> {
         Biome::Toxic => Some([0.6, 0.95, 0.3]),
         Biome::Volcanic => Some([1.0, 0.45, 0.2]),
         Biome::Desert => Some([1.0, 0.75, 0.5]),
+        Biome::GasGiant => Some([1.0, 0.85, 0.6]),
+        Biome::IceGiant => Some([0.45, 0.65, 1.0]),
         Biome::Barren => None,
     }
 }
 
 /// Surface colour for a direction.
 fn color(p: &Planet, pal: &Palette, detail: &Noise, dir: Vec3, e: f32) -> [f32; 3] {
+    if p.biome.is_giant() {
+        return giant_color(pal, detail, dir);
+    }
     let lat = dir.y.abs();
     let wobble = detail.fbm(dir.x * 9.0, dir.y * 9.0, dir.z * 9.0, 3);
     let mut c = match p.biome.sea_level() {
@@ -130,6 +154,22 @@ fn color(p: &Planet, pal: &Palette, detail: &Noise, dir: Vec3, e: f32) -> [f32; 
     // Craters / dark patches on barren worlds, colour variation everywhere.
     let var = 1.0 + wobble * 0.18;
     scale(c, var)
+}
+
+/// Cloud bands of a gas / ice giant: latitude stripes bent by turbulence, one big oval storm,
+/// darker poles.
+fn giant_color(pal: &Palette, detail: &Noise, dir: Vec3) -> [f32; 3] {
+    let warp = detail.fbm(dir.x * 3.0, dir.y * 3.0, dir.z * 3.0, 4);
+    let band = (dir.y * 11.0 + warp * 1.3).sin() * 0.5 + 0.5;
+    let fine = detail.fbm(dir.y * 60.0 + warp * 4.0, dir.x * 2.0, dir.z * 2.0, 3);
+    let mut c = mix(pal.low, pal.high, band + fine * 0.25);
+    // The storm sits at a fixed latitude, its longitude from the seed (Noise offsets it).
+    let storm_at = Vec3::new(detail.get(3.0, 1.0, 0.0), -0.35, detail.get(0.0, 2.0, 5.0)).normalize();
+    let d = dir - storm_at;
+    let oval = (d.x * d.x + d.z * d.z) * 30.0 + d.y * d.y * 120.0;
+    c = mix(c, pal.peak, smoothstep(1.0, 0.3, oval));
+    c = mix(c, pal.polar, smoothstep(0.75, 0.95, dir.y.abs()));
+    scale(c, 1.0 + warp * 0.08)
 }
 
 /// The displaced, coloured globe (positions relative to the planet's centre).
@@ -211,6 +251,7 @@ mod tests {
             home: None,
             start_dir: Vec3::Y,
             relief: 2.4,
+            rings: false,
         };
         let mesh = planet_mesh(&p, 30);
         let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else { panic!("uv0") };

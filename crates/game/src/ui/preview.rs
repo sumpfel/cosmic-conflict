@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use cc_core::settings::MatchSettings;
-use cc_core::system::{Biome, SUN_RADIUS, StarSystem, generate};
+use cc_core::system::{Biome, Planet, SUN_RADIUS, StarSystem, generate};
 use egui::{Align2, Color32, FontId, Stroke};
 
 use super::{DIM, player_color32};
@@ -36,7 +36,16 @@ pub fn biome_color(b: Biome) -> Color32 {
         Biome::Barren => Color32::from_rgb(140, 132, 124),
         Biome::Jungle => Color32::from_rgb(60, 150, 70),
         Biome::Toxic => Color32::from_rgb(170, 200, 60),
+        Biome::GasGiant => Color32::from_rgb(205, 160, 110),
+        Biome::IceGiant => Color32::from_rgb(90, 140, 215),
     }
+}
+
+/// Planet type, size and what it is good and bad for (tooltips).
+pub fn planet_info(p: &Planet) -> String {
+    let t = p.biome.traits();
+    let rings = if p.rings { ", ringed" } else { "" };
+    format!("{} · radius {:.0} m{rings}\n+ {}\n− {}", p.biome.label(), p.radius, t.pros, t.cons)
 }
 
 /// Draws the system into a square of `size` points. `colors[i]` is the colour of the player on
@@ -77,6 +86,9 @@ pub fn system_preview(ui: &mut egui::Ui, cache: &mut PreviewCache, settings: &Ma
     for p in &sys.planets {
         let at = to_screen(p.center);
         let r = (p.radius * scale * 1.6).max(3.0);
+        if p.rings {
+            painter.line_segment([at - egui::vec2(r * 2.0, -r * 0.5), at + egui::vec2(r * 2.0, -r * 0.5)], Stroke::new(1.5, Color32::from_rgba_unmultiplied(220, 200, 160, 150)));
+        }
         painter.circle_filled(at, r, biome_color(p.biome));
         // Day side: lighter towards the sun.
         let towards = (c - at).normalized() * r * 0.35;
@@ -93,7 +105,7 @@ pub fn system_preview(ui: &mut egui::Ui, cache: &mut PreviewCache, settings: &Ma
         {
             let deposits = sys.deposits.iter().filter(|d| d.planet == p.id).count();
             let kind = if p.home.is_some() { "home world" } else { "neutral" };
-            tip = Some(format!("{} — {} {}, radius {:.0} m, {} deposits", p.name, p.biome.label(), kind, p.radius, deposits));
+            tip = Some(format!("{} ({kind}, {deposits} deposits)\n{}", p.name, planet_info(p)));
         }
     }
     let neutrals = sys.planets.iter().filter(|p| p.home.is_none()).count();

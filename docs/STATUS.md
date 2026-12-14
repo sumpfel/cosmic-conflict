@@ -217,21 +217,39 @@ _Last updated: 2026-11-30 (first-person mode, personal ship, session 3 — merge
   it arrives, `Bot::view` must use the player's visibility); bots do not use probes, surveyors or
   infiltrator raids yet; teams / alliances (FFA only); a spectator mode to watch bots.
 
-## Performance baseline (2026-12-14, ticket O1)
+## Session 4 (2026-12-14) — random solar systems with planet types by distance
+
+- **Random planet count**: Small 1–2, Medium 2–3, Large 3–5, Huge 4–6 neutrals per player (still
+  symmetric). They are spread in distance bands from close to the sun out to twice the home ring.
+- **Type follows the orbit** (`Biome::for_distance`): lava / rock worlds near the sun, desert and
+  toxic, temperate, ice, then **gas giants** and **ice giants** (bigger than homes, banded clouds
+  with a storm, drifting bands in `planet.wesl`, `shape.w = 2`), some with **rings**
+  (`planet_render::spawn_rings`, a tilted translucent annulus, cosmetic). Homes are all Terran.
+- **Pros and cons** (`Biome::traits`, table in GAME_DESIGN.md §1): housing, extractor speed,
+  construction speed, ground unit speed and the deposit mix per type; the simulation applies
+  them. Terran is the baseline, so home balance is unchanged. Tooltips (lobby map, planet list)
+  show the pros and cons. `PROTOCOL_VERSION` 6 (same seed, different system).
+- Tests: `planet_types_follow_the_distance_from_the_sun` (core),
+  `a_habitat_on_a_gas_giant_houses_fewer_than_at_home` (sim).
+- Ideas: bots could weigh planet traits when picking colonies; a hazard on lava worlds (units
+  standing in lava take damage); moons around giants.
+
+## Performance baseline (2026-12-14, ticket O1, with random solar systems)
 
 `cargo run --release -p cc_bot --example bench` (options `--minutes`, `--seed`): 8 Brutal bots,
-medium system, seed 7, 20 game minutes, peak 733 units / 1625 buildings. Compare before / after
+medium system, seed 7, 20 game minutes, peak 708 units / 1522 buildings. Compare before / after
 on the same PC.
 
 | Server work per tick (budget 50 ms) | p50 | p99 | max |
 |---|---|---|---|
-| whole tick | 3.39 ms | 11.70 ms | 40.82 ms |
-| bots | 0.48 ms | 4.16 ms | 25.38 ms |
-| simulation | 2.39 ms | 7.73 ms | 34.89 ms |
-| snapshot + encode | 0.11 ms | 0.27 ms | 5.85 ms |
+| whole tick | 3.31 ms | 11.57 ms | 38.95 ms |
+| bots | 0.54 ms | 4.65 ms | 25.36 ms |
+| simulation | 2.29 ms | 7.16 ms | 24.76 ms |
+| snapshot + encode | 0.11 ms | 0.27 ms | 2.50 ms |
 
-Snapshots: 501.6 KB/s per client (largest 86.8 KB), 4.0 MB/s server upload for 8 clients.
+Snapshots: 472.2 KB/s per client (largest 81.3 KB), 3.8 MB/s server upload for 8 clients.
 Network sends are not timed. Client FPS with 8 players: not measured yet.
+
 
 ## Roadmap
 

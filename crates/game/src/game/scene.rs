@@ -188,6 +188,7 @@ pub fn ensure_menu_backdrop(
         home: None,
         start_dir: Vec3::Y,
         relief: 2.4,
+        rings: false,
     };
     let mesh = meshes.add(planet_mesh(&planet, subdivisions));
     spawn_planet_visual(&mut commands, &mut planet_assets, models.sphere.clone(), &planet, mesh, MenuBackdrop);

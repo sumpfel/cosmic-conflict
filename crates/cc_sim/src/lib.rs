@@ -9,6 +9,7 @@
 //! by finished research). Hits drain shields first, then the hull (damage kind × armour class,
 //! minus armour, see `data/combat.ron`); splash hits other enemies around the target.
 //! Stealthed units can only be targeted by players with a detector in range.
+//! The planet type (`Biome::traits`) scales housing, extraction, construction and ground speed.
 //!
 //! `Sim::step()` order: economy (income, extraction, population) → training → research →
 //! detection → units (orders, movement, weapons) → building weapons → separation → damage →
@@ -920,6 +921,8 @@ impl Sim {
         }
         for b in self.buildings.values().filter(|b| b.finished()) {
             let pop = self.stats.get(&b.owner).map(|s| s.building(b.kind).pop).unwrap_or(0);
+            // Fertile worlds house more people than gas giants (`Biome::traits`).
+            let pop = (pop as f32 * self.system.planets[b.planet as usize].biome.traits().pop).round() as u32;
             if let Some(p) = self.players.iter_mut().find(|p| p.id == b.owner) {
                 p.pop_cap = (p.pop_cap + pop).min(POP_LIMIT);
             }
@@ -938,7 +941,8 @@ impl Sim {
             if let Some(d) = b.deposit {
                 let left = self.deposits[d as usize];
                 if left > 0.0 {
-                    let take = (st.rate * dt).min(left);
+                    let mining = self.system.planets[b.planet as usize].biome.traits().mining;
+                    let take = (st.rate * mining * dt).min(left);
                     self.deposits[d as usize] = left - take;
                     self.changed_deposits.insert(d);
                     rate[self.system.deposits[d as usize].kind.idx()] += take / dt;
@@ -1013,11 +1017,12 @@ impl Sim {
             let stats = self.stats_of(u.owner);
             let st = stats.unit(u.kind);
             let weapon = st.weapon;
-            let speed = st.speed * dt;
             let here_planet = match u.loc {
                 Loc::Ground { planet, .. } => Some(planet),
                 Loc::Space { .. } => None,
             };
+            let terrain = here_planet.map_or(1.0, |p| self.system.planets[p as usize].biome.traits().speed);
+            let speed = st.speed * terrain * dt;
             let my_pos = self.world_pos(u.loc);
             let mut loc = u.loc;
             let mut order = u.order.clone();
@@ -1071,7 +1076,8 @@ impl Sim {
                         let reach = self.content.building(b.kind).radius + def.radius + 1.5;
                         let goal = Loc::Ground { planet: b.planet, dir: b.dir };
                         if self.move_towards(&mut loc, goal, speed, reach) {
-                            progress.push((*bid, dt / self.content.building(b.kind).time));
+                            let build = self.system.planets[b.planet as usize].biome.traits().build;
+                            progress.push((*bid, dt * build / self.content.building(b.kind).time));
                         }
                     }
                     _ => order = Order::Idle,

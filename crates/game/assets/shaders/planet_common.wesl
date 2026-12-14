@@ -10,7 +10,7 @@ struct PlanetParams {
     // rotation local -> world (quaternion xyzw); only the menu globe turns
     orient: vec4<f32>,
     // x: relief (m), y: sea height above the base radius (m), z: sea kind (0 none, 1 water,
-    // 2 ice, 3 lava, 4 acid), w: 1 = glowing lava cracks on land
+    // 2 ice, 3 lava, 4 acid), w: 1 = glowing lava cracks on land, 2 = gas giant cloud bands
     shape: vec4<f32>,
     // xyz: unit direction to the sun, w: sun illuminance at the planet (lux)
     sun: vec4<f32>,
