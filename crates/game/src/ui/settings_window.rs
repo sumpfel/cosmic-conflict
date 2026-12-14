@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use egui::{Align2, RichText};
 
+use super::{smooth, smooth_hover, smooth_select};
 use super::DIM;
 use crate::settings::{AntiAliasing, Graphics, Level, Settings};
 
@@ -21,10 +22,16 @@ const MESH: [Level; 3] = [Level::Low, Level::Medium, Level::High];
 /// One option: name, a drop-down with `options`, and what the chosen step does.
 fn level_row(ui: &mut egui::Ui, label: &str, value: &mut Level, options: &[Level], help: fn(Level) -> &'static str) {
     ui.label(label);
-    egui::ComboBox::from_id_salt(label).selected_text(value.label()).width(110.0).show_ui(ui, |ui| {
-        for l in options {
-            ui.selectable_value(value, *l, l.label()).on_hover_text(help(*l));
-        }
+    smooth_hover(ui, |ui| {
+        egui::ComboBox::from_id_salt(label)
+            .selected_text(value.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for l in options {
+                    ui.selectable_value(value, *l, l.label()).on_hover_text(help(*l));
+                }
+            })
+            .response
     });
     ui.label(RichText::new(help(*value)).small().color(DIM));
     ui.end_row();
@@ -51,6 +58,8 @@ pub fn settings_ui(
     let mut open = true;
     let mut close = keys.just_pressed(KeyCode::Escape);
     egui::Window::new("Settings")
+        // Always above the menu, which may appear after the window (intro / loading screen).
+        .order(egui::Order::Foreground)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -61,7 +70,7 @@ pub fn settings_ui(
             ui.horizontal(|ui| {
                 ui.label("Preset:");
                 for l in Graphics::PRESETS {
-                    if ui.selectable_label(s.graphics.preset == Some(l), l.label()).clicked() {
+                    if smooth_select(ui, s.graphics.preset == Some(l), false, egui::Button::new(l.label())).clicked() {
                         s.graphics = Graphics::preset(l);
                     }
                 }
@@ -103,10 +112,16 @@ pub fn settings_ui(
                 });
                 level_row(ui, "Planet mesh", &mut g.planet_mesh, &MESH, |_| "applies to the next match");
                 ui.label("Anti-aliasing");
-                egui::ComboBox::from_id_salt("aa").selected_text(g.antialiasing.label()).width(110.0).show_ui(ui, |ui| {
-                    for a in AntiAliasing::ALL {
-                        ui.selectable_value(&mut g.antialiasing, a, a.label());
-                    }
+                smooth_hover(ui, |ui| {
+                    egui::ComboBox::from_id_salt("aa")
+                        .selected_text(g.antialiasing.label())
+                        .width(110.0)
+                        .show_ui(ui, |ui| {
+                            for a in AntiAliasing::ALL {
+                                ui.selectable_value(&mut g.antialiasing, a, a.label());
+                            }
+                        })
+                        .response
                 });
                 ui.label(RichText::new("smooth edges").small().color(DIM));
                 ui.end_row();
@@ -132,21 +147,21 @@ pub fn settings_ui(
                 ui.horizontal(|ui| {
                     // Steps instead of a slider: the slider would move under the pointer.
                     let i = crate::settings::UI_SCALES.iter().position(|v| (*v - s.ui_scale).abs() < 0.01).unwrap_or(2);
-                    if ui.add_enabled(i > 0, egui::Button::new(RichText::new("A−").size(14.0))).clicked() {
+                    if smooth(ui, i > 0, egui::Button::new(RichText::new("A−").size(14.0))).clicked() {
                         s.ui_scale = crate::settings::UI_SCALES[i - 1];
                     }
                     ui.label(RichText::new(format!("{:.0} %", s.ui_scale * 100.0)).strong());
-                    if ui.add_enabled(i + 1 < crate::settings::UI_SCALES.len(), egui::Button::new(RichText::new("A+").size(18.0))).clicked() {
+                    if smooth(ui, i + 1 < crate::settings::UI_SCALES.len(), egui::Button::new(RichText::new("A+").size(18.0))).clicked() {
                         s.ui_scale = crate::settings::UI_SCALES[i + 1];
                     }
-                    if (s.ui_scale - 1.0).abs() > 0.01 && ui.small_button("Reset").clicked() {
+                    if (s.ui_scale - 1.0).abs() > 0.01 && smooth(ui, true, egui::Button::new("Reset").small()).clicked() {
                         s.ui_scale = 1.0;
                     }
                 });
                 ui.end_row();
             });
             ui.add_space(8.0);
-            if ui.button("Close").clicked() {
+            if smooth(ui, true, egui::Button::new("Close")).clicked() {
                 close = true;
             }
         });

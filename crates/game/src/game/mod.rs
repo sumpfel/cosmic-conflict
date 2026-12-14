@@ -33,7 +33,11 @@ impl Plugin for GamePlugin {
             .add_systems(Update, model_assets::finish_model_load)
             .add_systems(OnEnter(AppState::Menu), loading::teardown)
             .add_systems(OnExit(AppState::Menu), scene::despawn_menu_backdrop)
-            .add_systems(Update, (scene::ensure_menu_backdrop, scene::spin_backdrop).run_if(in_state(AppState::Menu)))
+            .init_resource::<scene::MenuIntro>()
+            .add_systems(
+                Update,
+                (scene::ensure_menu_backdrop, scene::menu_intro_ready, scene::menu_camera_intro, scene::spin_backdrop).chain().run_if(in_state(AppState::Menu)),
+            )
             .add_systems(OnEnter(AppState::Loading), loading::begin_loading)
             .add_systems(Update, loading::poll_loading.run_if(in_state(AppState::Loading)))
             .add_systems(
@@ -88,3 +92,4 @@ fn fps_log(time: Res<Time>, mut acc: Local<(f32, u32)>) {
         *acc = (0.0, 0);
     }
 }
+

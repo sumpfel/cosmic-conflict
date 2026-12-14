@@ -11,6 +11,7 @@ use cc_core::Res as Kind;
 use cc_protocol::{ClientMsg, EntityId, GameCommand, LobbyCmd, MAX_RESEARCH_QUEUE, NO_PLANET};
 use egui::{Align2, Color32, RichText};
 
+use super::{smooth, smooth_select};
 use super::settings_window::SettingsWindow;
 use super::{ACCENT, BAD, DIM, GOOD, panel_frame, player_color32, res_color};
 use crate::audio::{Sfx, Sound};
@@ -565,17 +566,17 @@ pub fn hud_ui(
                 ui.label(RichText::new(format!("{}/{}", s.pop, s.pop_cap)).size(17.0).color(pc));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Menu").clicked() {
+                if smooth(ui, true, egui::Button::new("Menu")).clicked() {
                     hud.menu_open = !hud.menu_open;
                 }
                 let done = world.my_techs().len();
-                if ui.button(format!("Research {done}/{} (R)", content.techs.len())).clicked() {
+                if smooth(ui, true, egui::Button::new(format!("Research {done}/{} (R)", content.techs.len()))).clicked() {
                     hud.research_open = !hud.research_open;
                 }
                 match fp.mode {
                     FpMode::Command => {
                         let tip = "Walk on the planet as your Commander: you spawn at your base. WASD walk, Shift sprint, Space jump, walk into walls to climb. Esc returns.";
-                        if ui.button("First person").on_hover_text(tip).clicked() {
+                        if smooth(ui, true, egui::Button::new("First person")).on_hover_text(tip).clicked() {
                             let planet = orbit.as_ref().and_then(|o| o.focus).or(world.home_planet()).unwrap_or(0);
                             fp.request_enter(&net, planet);
                             hud.research_open = false;
@@ -583,7 +584,7 @@ pub fn hud_ui(
                         }
                     }
                     FpMode::Entering { .. } => {
-                        ui.add_enabled(false, egui::Button::new("Stepping out…"));
+                        smooth(ui, false, egui::Button::new("Stepping out…"));
                     }
                     FpMode::Flying | FpMode::Boarding { .. } | FpMode::Disembarking { .. } => {
                         ui.label(RichText::new("SHIP · Esc: back to command").small().color(ACCENT));
@@ -610,7 +611,7 @@ pub fn hud_ui(
         panel_frame().show(ui, |ui| {
             ui.set_width(190.0);
             ui.label(RichText::new("PLANETS").small().color(DIM));
-            if ui.selectable_label(orbit.as_ref().is_some_and(|o| o.focus.is_none()), "☉ System view").clicked()
+            if smooth_select(ui, orbit.as_ref().is_some_and(|o| o.focus.is_none()), false, egui::Button::new("☉ System view")).clicked()
                 && let Some(o) = orbit.as_mut()
             {
                 o.system_view();
@@ -631,7 +632,7 @@ pub fn hud_ui(
                     if p.home.is_some() {
                         text = text.strong();
                     }
-                    if ui.selectable_label(focused, text).on_hover_text(crate::ui::preview::planet_info(p)).clicked()
+                    if smooth_select(ui, focused, false, egui::Button::new(text)).on_hover_text(crate::ui::preview::planet_info(p)).clicked()
                         && let Some(o) = orbit.as_mut()
                     {
                         o.focus_planet(&world.system, p.id);
@@ -720,7 +721,7 @@ pub fn hud_ui(
                                         None => u.description.clone(),
                                     };
                                     let label = if locked.is_some() { format!("🔒 {}", u.name) } else { u.name.clone() };
-                                    let btn = ui.add_enabled(can, egui::Button::new(label).min_size(egui::vec2(110.0, 28.0)));
+                                    let btn = smooth(ui, can, egui::Button::new(label).min_size(egui::vec2(110.0, 28.0)));
                                     if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                                         net.command(GameCommand::Train { building: b.snap.id, kind: *k });
                                     }
@@ -740,7 +741,7 @@ pub fn hud_ui(
                                     ui.label(RichText::new(name).small());
                                 }
                             }
-                            if ui.small_button("cancel last").clicked() {
+                            if smooth(ui, true, egui::Button::new("cancel last").small()).clicked() {
                                 net.command(GameCommand::CancelTrain { building: b.snap.id });
                             }
                         });
@@ -749,7 +750,7 @@ pub fn hud_ui(
                         ui.separator();
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("RESEARCH").small().color(DIM));
-                            if ui.small_button("Open research tree (R)").clicked() {
+                            if smooth(ui, true, egui::Button::new("Open research tree (R)").small()).clicked() {
                                 hud.research_open = true;
                             }
                         });
@@ -763,7 +764,7 @@ pub fn hud_ui(
                                         ui.label(RichText::new(name).small());
                                     }
                                 }
-                                if ui.small_button("cancel last").clicked() {
+                                if smooth(ui, true, egui::Button::new("cancel last").small()).clicked() {
                                     net.command(GameCommand::CancelResearch { building: b.snap.id });
                                 }
                             });
@@ -779,7 +780,7 @@ pub fn hud_ui(
                                 for t in avail {
                                     let def = content.tech(t);
                                     ui.vertical(|ui| {
-                                        let btn = ui.add_enabled(affordable(&def.cost, stock), egui::Button::new(RichText::new(&def.name).small()).min_size(egui::vec2(130.0, 24.0)));
+                                        let btn = smooth(ui, affordable(&def.cost, stock), egui::Button::new(RichText::new(&def.name).small()).min_size(egui::vec2(130.0, 24.0)));
                                         let tip = tech_tooltip(content, t);
                                         if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                                             net.command(GameCommand::Research { building: b.snap.id, tech: t });
@@ -793,7 +794,7 @@ pub fn hud_ui(
                 }
                 if mine {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        if ui.small_button(RichText::new("Demolish").color(BAD)).clicked() {
+                        if smooth(ui, true, egui::Button::new(RichText::new("Demolish").color(BAD)).small()).clicked() {
                             net.command(GameCommand::Demolish { building: b.snap.id });
                             selection.0.clear();
                         }
@@ -901,7 +902,7 @@ pub fn hud_ui(
                                         None => b.description.clone(),
                                     };
                                     let label = if missing.is_some() { format!("🔒 {}", b.name) } else { b.name.clone() };
-                                    let btn = ui.add_enabled(can, egui::Button::new(label).min_size(egui::vec2(110.0, 26.0)));
+                                    let btn = smooth(ui, can, egui::Button::new(label).min_size(egui::vec2(110.0, 26.0)));
                                     if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                                         placement.kind = Some(k);
                                     }
@@ -913,12 +914,12 @@ pub fn hud_ui(
                 });
             }
             ui.horizontal(|ui| {
-                if ui.small_button("Stop").clicked() {
+                if smooth(ui, true, egui::Button::new("Stop").small()).clicked() {
                     net.command(GameCommand::Stop { units: sel.clone() });
                 }
                 if first.snap.planet != NO_PLANET
                     && let Some(o) = orbit.as_mut()
-                    && ui.small_button("Focus (F)").clicked()
+                    && smooth(ui, true, egui::Button::new("Focus (F)").small()).clicked()
                 {
                     o.focus_planet(&world.system, first.snap.planet);
                     o.look_at_dir(first.up);
@@ -1047,7 +1048,7 @@ pub fn hud_ui(
             };
             ui.label(RichText::new(text).size(34.0).strong().color(color));
             ui.add_space(10.0);
-            if ui.button("Back to the lobby").clicked() {
+            if smooth(ui, true, egui::Button::new("Back to the lobby")).clicked() {
                 *screen = MenuScreen::Lobby;
                 next.set(AppState::Menu);
             }
@@ -1060,19 +1061,19 @@ pub fn hud_ui(
                 ui.label("You can keep watching or leave.");
             } else {
                 ui.heading("Menu");
-                if ui.button("Resume").clicked() {
+                if smooth(ui, true, egui::Button::new("Resume")).clicked() {
                     hud.menu_open = false;
                 }
-                if ui.button("Settings").clicked() {
+                if smooth(ui, true, egui::Button::new("Settings")).clicked() {
                     settings_window.open = true;
                     hud.menu_open = false;
                 }
-                if ui.button(RichText::new("Surrender").color(BAD)).clicked() {
+                if smooth(ui, true, egui::Button::new(RichText::new("Surrender").color(BAD))).clicked() {
                     net.command(GameCommand::Surrender);
                     hud.menu_open = false;
                 }
             }
-            if ui.button("Leave match").clicked() {
+            if smooth(ui, true, egui::Button::new("Leave match")).clicked() {
                 hud.menu_open = false;
                 // Leaving counts as surrender on the server; a host also closes its server.
                 net.disconnect();

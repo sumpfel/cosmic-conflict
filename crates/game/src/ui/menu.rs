@@ -11,11 +11,13 @@ use cc_core::settings::{Abundance, BotConfig, BotDifficulty, BotStyle, MatchSett
 use cc_protocol::{ClientMsg, LobbyCmd, LobbyState};
 use egui::{Align, Align2, Color32, Layout, RichText, Stroke};
 
+use super::{smooth, smooth_select};
 use super::preview::{PreviewCache, system_preview};
 use super::settings_window::SettingsWindow;
 use super::{ACCENT, BAD, DIM, GOOD, PANEL, TEXT, panel_frame, player_color32};
 use crate::audio::{Sfx, Sound};
 use crate::net::{ChatLog, HostedServer, LanBrowser, LobbyRes, MatchRes, MenuMessage, Net, NetStatus, lan_address};
+use crate::game::scene::{MenuIntro, WARP_END};
 use crate::settings::{HostSetup, Settings};
 use crate::{Content, MenuScreen};
 
@@ -27,27 +29,221 @@ pub struct MenuUi {
     prepared: bool,
 }
 
+/// Replays the intro the next time the home screen shows (runs when the menu opens).
+pub fn reset_menu_intro(mut intro: ResMut<MenuIntro>) {
+    intro.start = None;
+    intro.ready = false;
+}
+
+/// Shown until the jump can start: black, a letter-spaced line and a light gliding along a rail.
+fn loading_screen(ctx: &egui::Context, now: f32) {
+    let p = ctx.layer_painter(egui::LayerId::background());
+    let screen = ctx.content_rect();
+    p.rect_filled(screen, 0.0, Color32::BLACK);
+    let c = screen.center();
+    let pulse = 0.55 + 0.45 * (now * 2.4).sin().abs();
+    let mut job = egui::text::LayoutJob::default();
+    let fmt = egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: DIM.gamma_multiply(pulse), extra_letter_spacing: 4.0, ..Default::default() };
+    job.append("CHARGING HYPERDRIVE", 0.0, fmt);
+    let galley = p.layout_job(job);
+    p.galley(c - egui::vec2(galley.size().x / 2.0, 22.0), galley, Color32::WHITE);
+    let (w, y) = (180.0, c.y + 6.0);
+    p.hline(c.x - w / 2.0..=c.x + w / 2.0, y, Stroke::new(1.0, Color32::from_white_alpha(24)));
+    let x = c.x - w / 2.0 + w * ((now * 0.8).fract());
+    let clip = p.with_clip_rect(egui::Rect::from_x_y_ranges(c.x - w / 2.0..=c.x + w / 2.0, y - 4.0..=y + 4.0));
+    clip.hline(x - 40.0..=x, y, Stroke::new(1.5, ACCENT));
+    clip.circle_filled(egui::pos2(x, y), 2.0, Color32::WHITE);
+}
+
+/// Seconds after the title starts until the menu slides in (the title decodes first).
+const INTRO_MENU_DELAY: f32 = 1.7;
+
+/// Cheap hash of `i` and a salt to [0, 1) (stable star positions without storing them).
+fn hash01(i: u32, salt: u32) -> f32 {
+    let mut h = i.wrapping_mul(0x9E37_79B1) ^ salt.wrapping_mul(0x85EB_CA6B);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h % 10_000) as f32 / 10_000.0
+}
+
+/// The jump: `t` seconds into the intro. Until `WARP_END` the screen is black and stars stretch
+/// into streaks that rush past ever faster, with a glow swelling in the middle; then a white
+/// flash, through which the scene (camera braking towards the planet) appears.
+fn hyperspace(ctx: &egui::Context, t: f32) {
+    let p = ctx.layer_painter(egui::LayerId::background());
+    let screen = ctx.content_rect();
+    let after = t - WARP_END;
+    if after >= 0.0 {
+        let white = 1.0 - ease(after / 0.8);
+        if white > 0.0 {
+            p.rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(225, 240, 255, (255.0 * white) as u8));
+        }
+        return;
+    }
+    p.rect_filled(screen, 0.0, Color32::BLACK);
+    let c = screen.center();
+    let f = screen.width().max(screen.height()) * 0.5;
+    // Distance travelled (accelerating) and the current speed, in star-depth units; the curve
+    // stretches with the length of the jump.
+    let u = t / WARP_END;
+    let travel = 0.45 * t + 8.0 * u.powi(4);
+    let speed = 0.45 + 32.0 * u.powi(3) / WARP_END;
+    const DEPTH: f32 = 4.0;
+    for i in 0..280u32 {
+        let a = hash01(i, 1) * std::f32::consts::TAU;
+        let side = 0.08 + hash01(i, 2) * 1.3;
+        let z = (hash01(i, 3) * DEPTH - travel).rem_euclid(DEPTH) + 0.04;
+        let tail = z + (speed * 0.09).min(2.5);
+        let dir = egui::vec2(a.cos(), a.sin());
+        let head = c + dir * side / z * f * 0.35;
+        let back = c + dir * side / tail * f * 0.35;
+        let near = (1.0 - z / DEPTH).max(0.0);
+        let alpha = near * ease(t * 2.0);
+        let tint = if i % 7 == 0 { Color32::from_rgb(255, 200, 150) } else { Color32::from_rgb(170, 215, 255) };
+        p.line_segment([back, head], Stroke::new(0.5 + 2.5 * near * near, tint.gamma_multiply(alpha)));
+    }
+    // The tunnel's end swells into light just before the drop-out: a soft radial gradient.
+    let glow = ease((t - (WARP_END - 0.9)) / 0.9);
+    if glow > 0.0 {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(c, Color32::from_rgba_unmultiplied(235, 245, 255, (255.0 * glow) as u8));
+        let rings = [(0.25, 0.75, [170, 215, 255]), (0.6, 0.3, [90, 160, 255]), (1.0, 0.0, [40, 90, 200])];
+        let steps = 48u32;
+        for (ri, &(r, a, rgb)) in rings.iter().enumerate() {
+            for k in 0..steps {
+                let ang = k as f32 / steps as f32 * std::f32::consts::TAU;
+                let at = c + egui::vec2(ang.cos(), ang.sin()) * f * glow * 0.9 * r;
+                mesh.colored_vertex(at, Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (255.0 * a * glow) as u8));
+                let (cur, next) = (1 + ri as u32 * steps + k, 1 + ri as u32 * steps + (k + 1) % steps);
+                if ri == 0 {
+                    mesh.add_triangle(0, cur, next);
+                } else {
+                    mesh.add_triangle(cur - steps, cur, next);
+                    mesh.add_triangle(cur - steps, next, next - steps);
+                }
+            }
+        }
+        p.add(mesh);
+    }
+}
+
+/// Ease-out cubic over `[0, 1]`.
+fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
 const WARN: Color32 = Color32::from_rgb(255, 190, 90);
 
-fn title(ui: &mut egui::Ui) {
-    ui.label(RichText::new("COSMIC").size(64.0).strong().color(ACCENT));
-    ui.label(RichText::new("CONFLICT").size(64.0).strong().color(Color32::WHITE));
-    ui.label(RichText::new("Every commander starts on a world of their own. Take the system.").size(16.0).color(DIM));
+/// Title block, `t` seconds into the title: both words decode letter by letter out of
+/// scrambled glyphs with a red / cyan glitch split, a shockwave rings out when the last letter
+/// locks, then a hairline draws itself in underneath and the tagline fades in.
+fn title(ui: &mut egui::Ui, t: f32) {
+    const GLYPHS: &[u8] = b"ABCDEFGHKMNRSTVXZ0123456789#/<>*";
+    const LETTERS: f32 = 14.0;
+    let locked = 0.35 + (LETTERS - 1.0) * 0.07;
+    // Glitch strength: flickers while decoding, dies out after the last letter locks.
+    let glitch = if t < 0.05 {
+        0.0
+    } else if t < locked {
+        0.5 + 0.5 * (t * 41.0).sin().abs()
+    } else {
+        1.0 - ease((t - locked) * 2.2)
+    };
+    let jitter = (t * 53.0).sin() * 3.0 * glitch;
+    let mut n = 0usize;
+    let mut word = |ui: &mut egui::Ui, text: &str, color: Color32| -> egui::Rect {
+        // The same letters three times: red and cyan ghosts (same visibility), then the real one.
+        let tints = [Some(Color32::from_rgb(255, 50, 100)), Some(Color32::from_rgb(40, 235, 255)), None];
+        let mut jobs: [egui::text::LayoutJob; 3] = Default::default();
+        for ch in text.chars() {
+            // Each letter scrambles for a moment, then locks in, left to right across both words.
+            let lock = 0.35 + n as f32 * 0.07;
+            let (glyph, c) = if t >= lock {
+                let flash = (1.0 - (t - lock) * 4.0).clamp(0.0, 1.0);
+                (ch, color.lerp_to_gamma(Color32::WHITE, flash))
+            } else if t >= lock - 0.3 {
+                let k = (t * 24.0) as usize * 31 + n * 17;
+                (GLYPHS[k % GLYPHS.len()] as char, ACCENT.gamma_multiply(0.55))
+            } else {
+                (ch, Color32::TRANSPARENT)
+            };
+            for (job, tint) in jobs.iter_mut().zip(tints) {
+                let c = match tint {
+                    Some(_) if c == Color32::TRANSPARENT => c,
+                    Some(tint) => tint.gamma_multiply(0.7 * glitch),
+                    None => c,
+                };
+                let fmt = egui::TextFormat { font_id: egui::FontId::proportional(64.0), color: c, ..Default::default() };
+                job.append(&glyph.to_string(), 0.0, fmt);
+            }
+            n += 1;
+        }
+        let [red, cyan, main] = jobs.map(|j| ui.painter().layout_job(j));
+        let (rect, _) = ui.allocate_exact_size(main.size(), egui::Sense::hover());
+        if glitch > 0.01 {
+            let dx = glitch * 8.0;
+            ui.painter().galley(rect.min + egui::vec2(dx + jitter, 0.0), red, Color32::WHITE);
+            ui.painter().galley(rect.min - egui::vec2(dx - jitter, 0.0), cyan, Color32::WHITE);
+        }
+        ui.painter().galley(rect.min, main, Color32::WHITE);
+        rect
+    };
+    let small = word(ui, "COSMIC", ACCENT);
+    let big = word(ui, "CONFLICT", Color32::WHITE);
+    // Shockwave from the title when it locks in.
+    let wave = (t - locked) / 1.1;
+    if (0.0..1.0).contains(&wave) {
+        let centre = small.union(big).center();
+        let r = ease(wave) * ui.ctx().content_rect().width() * 0.8;
+        let fade = 1.0 - wave;
+        let p = ui.ctx().layer_painter(egui::LayerId::background());
+        p.circle_stroke(centre, r, Stroke::new(30.0 * fade, ACCENT.gamma_multiply(0.12 * fade)));
+        p.circle_stroke(centre, r, Stroke::new(10.0 * fade, ACCENT.gamma_multiply(0.3 * fade)));
+        p.circle_stroke(centre, r, Stroke::new(2.5 * fade, Color32::WHITE.gamma_multiply(0.9 * fade)));
+    }
+    let (x, y) = (big.left(), big.bottom() + 4.0);
+    let w = big.width() * ease((t - 1.1) * 1.6);
+    if w > 0.5 {
+        ui.painter().hline(x..=x + w, y, Stroke::new(1.5, ACCENT));
+        ui.painter().circle_filled(egui::pos2(x + w, y), 2.5, ACCENT);
+    }
+    ui.add_space(10.0);
+    let tagline = DIM.gamma_multiply(ease((t - 1.6) * 2.0));
+    ui.label(RichText::new("Every commander starts on a world of their own. Take the system.").size(16.0).color(tagline));
     ui.add_space(24.0);
 }
 
-/// A wide menu button with a title and a line of explanation.
-fn menu_card(ui: &mut egui::Ui, icon: &str, text: &str, sub: &str) -> egui::Response {
+/// A wide menu button with a title and a line of explanation. `appear` (0 → 1) slides it in
+/// from the left during the intro.
+fn menu_card(ui: &mut egui::Ui, icon: &str, text: &str, sub: &str, appear: f32) -> egui::Response {
     let size = egui::vec2(380.0, 62.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    let hovered = resp.hovered();
-    let fill = if hovered { Color32::from_rgb(24, 46, 72) } else { Color32::from_rgba_premultiplied(10, 16, 28, 235) };
-    let stroke = if hovered { Stroke::new(1.5, ACCENT) } else { Stroke::new(1.0, Color32::from_rgba_premultiplied(90, 200, 255, 60)) };
-    let p = ui.painter();
+    let a = ease(appear);
+    let rect = rect.translate(egui::vec2((1.0 - a) * -40.0, 0.0));
+    // Hover fades in and out (0 → 1 over 0.2 s) instead of switching at once.
+    let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.2);
+    let fill = Color32::from_rgba_premultiplied(10, 16, 28, 235).lerp_to_gamma(Color32::from_rgb(24, 46, 72), h);
+    let stroke = Stroke::new(1.0 + 0.5 * h, Color32::from_rgba_premultiplied(90, 200, 255, 60).lerp_to_gamma(ACCENT, h));
+    let mut p = ui.painter().clone();
+    p.multiply_opacity(a);
     p.rect(rect, 6.0, fill, stroke, egui::StrokeKind::Inside);
-    p.text(rect.left_center() + egui::vec2(26.0, 0.0), Align2::CENTER_CENTER, icon, egui::FontId::proportional(24.0), if hovered { ACCENT } else { TEXT });
-    p.text(rect.left_top() + egui::vec2(52.0, 9.0), Align2::LEFT_TOP, text, egui::FontId::proportional(21.0), Color32::WHITE);
-    p.text(rect.left_top() + egui::vec2(52.0, 36.0), Align2::LEFT_TOP, sub, egui::FontId::proportional(14.0), DIM);
+    // An accent bar grows on the left edge and the content leans a little to the right.
+    let bar = egui::Rect::from_center_size(egui::pos2(rect.left() + 2.5, rect.center().y), egui::vec2(3.0, (rect.height() - 16.0) * h));
+    p.rect_filled(bar, 1.5, ACCENT.gamma_multiply(h));
+    let lean = egui::vec2(5.0 * h, 0.0);
+    p.text(rect.left_center() + egui::vec2(26.0, 0.0) + lean, Align2::CENTER_CENTER, icon, egui::FontId::proportional(24.0), TEXT.lerp_to_gamma(ACCENT, h));
+    p.text(rect.left_top() + egui::vec2(52.0, 9.0) + lean, Align2::LEFT_TOP, text, egui::FontId::proportional(21.0), Color32::WHITE);
+    p.text(rect.left_top() + egui::vec2(52.0, 36.0) + lean, Align2::LEFT_TOP, sub, egui::FontId::proportional(14.0), DIM.lerp_to_gamma(TEXT, h));
+    // A band of light sweeps across the card as it arrives.
+    let sweep = appear - 0.25;
+    if (0.0..1.0).contains(&sweep) {
+        let x = rect.left() + rect.width() * ease(sweep);
+        let clip = p.with_clip_rect(rect);
+        let glow = 1.0 - sweep;
+        clip.rect_filled(egui::Rect::from_center_size(egui::pos2(x, rect.center().y), egui::vec2(40.0, rect.height())), 0.0, ACCENT.gamma_multiply(0.12 * glow));
+        clip.rect_filled(egui::Rect::from_center_size(egui::pos2(x, rect.center().y), egui::vec2(2.0, rect.height())), 0.0, Color32::WHITE.gamma_multiply(0.8 * glow));
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -112,7 +308,7 @@ fn section_title(ui: &mut egui::Ui, text: &str) {
 }
 
 fn dice(ui: &mut egui::Ui, tip: &str) -> bool {
-    ui.add(egui::Button::new(RichText::new("🎲").size(18.0)).min_size(egui::vec2(30.0, 24.0))).on_hover_text(tip).clicked()
+    smooth(ui, true, egui::Button::new(RichText::new("🎲").size(18.0)).min_size(egui::vec2(30.0, 24.0))).on_hover_text(tip).clicked()
 }
 
 /// Segmented choice (one button per value).
@@ -124,7 +320,7 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, all: &[T], labe
             for v in all {
                 let sel = *v == *value;
                 let text = RichText::new(label(*v)).color(if sel { Color32::WHITE } else { TEXT });
-                if ui.add(egui::Button::new(text).selected(sel).min_size(egui::vec2(62.0, 26.0))).clicked() && !sel {
+                if smooth_select(ui, sel, true, egui::Button::new(text).min_size(egui::vec2(62.0, 26.0))).clicked() && !sel {
                     *value = *v;
                     changed = true;
                 }
@@ -148,7 +344,7 @@ fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: impl std::hash::Hash + std:
     let mut changed = false;
     egui::ComboBox::from_id_salt(id).selected_text(label(*value)).width(width).show_ui(ui, |ui| {
         for v in all {
-            if ui.selectable_label(*v == *value, label(*v)).on_hover_text(tip(*v)).clicked() && *v != *value {
+            if smooth_select(ui, *v == *value, false, egui::Button::new(label(*v))).on_hover_text(tip(*v)).clicked() && *v != *value {
                 *value = *v;
                 changed = true;
             }
@@ -207,6 +403,7 @@ pub fn menu_ui(
     mut net: ResMut<Net>,
     mut hosted: ResMut<HostedServer>,
     (lobby, mut chat, mut lan, mut preview): (Res<LobbyRes>, ResMut<ChatLog>, ResMut<LanBrowser>, ResMut<PreviewCache>),
+    (time, mut intro): (Res<Time>, ResMut<MenuIntro>),
     mut msg: ResMut<MenuMessage>,
     content: Res<Content>,
     mut state: ResMut<MenuUi>,
@@ -241,10 +438,35 @@ pub fn menu_ui(
         state.prepared = false;
     }
     let left = ctx.content_rect().width() * 0.06;
+    // The intro: a jump through hyperspace, a white flash as the camera drops out of warp and
+    // brakes towards the planet (`scene::menu_camera_intro`), the title decodes, then the menu
+    // slides in. Any key or click skips it.
+    let now = time.elapsed_secs();
+    // Only the home screen plays the jump (e.g. back from a match into another screen: skip).
+    if *screen != MenuScreen::Main && intro.start.is_none() {
+        intro.start = Some(now - 20.0);
+    }
+    if intro.start.is_none() && !intro.ready {
+        loading_screen(&ctx, now);
+        return Ok(());
+    }
+    let start = *intro.start.get_or_insert(now);
+    let mut ti = now - start;
+    if ti < WARP_END + 3.5 && ctx.input(|i| i.pointer.any_pressed() || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))) {
+        intro.start = Some(now - 20.0);
+        ti = 20.0;
+    }
+    hyperspace(&ctx, ti);
+    let tt = ti - WARP_END - 0.15;
+    let tm = tt - INTRO_MENU_DELAY;
+    // The drop-out shakes the menu for a moment.
+    let quake = (1.0 - ease((ti - WARP_END) / 0.7)) * 12.0 * f32::from(ti >= WARP_END);
+    let shake = egui::vec2((ti * 91.0).sin(), (ti * 77.0).cos()) * quake;
     match *screen {
         MenuScreen::Main => {
-            egui::Area::new("main_menu".into()).anchor(Align2::LEFT_TOP, egui::vec2(left, 70.0)).show(&ctx, |ui| {
-                title(ui);
+            egui::Area::new("main_menu".into()).anchor(Align2::LEFT_TOP, egui::vec2(left, 70.0) + shake).show(&ctx, |ui| {
+                title(ui, tt);
+                ui.set_opacity(ease(tm * 3.0));
                 panel(ui, 316.0, 0.0, |ui| {
                     ui.horizontal(|ui| {
                         ui.label("Commander");
@@ -264,25 +486,25 @@ pub fn menu_ui(
                     });
                 });
                 ui.add_space(14.0);
-                if menu_card(ui, "▶", "Skirmish", "You against computer opponents").clicked() {
+                if menu_card(ui, "▶", "Skirmish", "You against computer opponents", (tm - 0.15) * 2.5).clicked() {
                     *screen = MenuScreen::Skirmish;
                 }
                 ui.add_space(4.0);
-                if menu_card(ui, "🖧", "Host multiplayer", "Open a lobby for friends — with or without bots").clicked() {
+                if menu_card(ui, "🖧", "Host multiplayer", "Open a lobby for friends — with or without bots", (tm - 0.23) * 2.5).clicked() {
                     state.port_text = settings.port.to_string();
                     *screen = MenuScreen::Host;
                 }
                 ui.add_space(4.0);
-                if menu_card(ui, "🔍", "Join multiplayer", "Find games on your network or enter an address").clicked() {
+                if menu_card(ui, "🔍", "Join multiplayer", "Find games on your network or enter an address", (tm - 0.31) * 2.5).clicked() {
                     lan.refresh();
                     *screen = MenuScreen::Join;
                 }
                 ui.add_space(4.0);
-                if menu_card(ui, "⚙", "Settings", "Graphics, sound, camera").clicked() {
+                if menu_card(ui, "⚙", "Settings", "Graphics, sound, camera", (tm - 0.39) * 2.5).clicked() {
                     settings_window.open = !settings_window.open;
                 }
                 ui.add_space(4.0);
-                if menu_card(ui, "🗙", "Quit", "Back to reality").clicked() {
+                if menu_card(ui, "🗙", "Quit", "Back to reality", (tm - 0.47) * 2.5).clicked() {
                     exit.write(AppExit::Success);
                 }
                 ui.add_space(24.0);
@@ -320,7 +542,7 @@ pub fn menu_ui(
                 panel_frame().stroke(egui::Stroke::new(1.2, BAD)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(text).color(BAD));
-                        if ui.button("OK").clicked() {
+                        if smooth(ui, true, egui::Button::new("OK")).clicked() {
                             msg.0 = None;
                         }
                     });
@@ -339,11 +561,16 @@ fn colour_picker(ui: &mut egui::Ui, current: u8, taken: &[u8]) -> Option<u8> {
             let is_taken = taken.contains(&i);
             let mine = i == current;
             let (r, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
-            ui.painter().circle_filled(r.center(), if mine { 10.0 } else { 7.5 }, player_color32(i).gamma_multiply(if is_taken { 0.25 } else { 1.0 }));
-            if mine {
-                ui.painter().circle_stroke(r.center(), 11.0, Stroke::new(2.0, Color32::WHITE));
-            } else if resp.hovered() && !is_taken {
-                ui.painter().circle_stroke(r.center(), 10.0, Stroke::new(1.0, Color32::from_white_alpha(140)));
+            // Selection and hover ease in and out.
+            let sel = ui.ctx().animate_bool_with_time(resp.id.with("selected"), mine, 0.2);
+            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && !is_taken && !mine, 0.15);
+            let radius = 7.5 + 2.5 * sel + 1.0 * hov;
+            ui.painter().circle_filled(r.center(), radius, player_color32(i).gamma_multiply(if is_taken { 0.25 } else { 1.0 }));
+            if sel > 0.01 {
+                ui.painter().circle_stroke(r.center(), radius + 1.0, Stroke::new(2.0 * sel, Color32::WHITE.gamma_multiply(sel)));
+            }
+            if hov > 0.01 {
+                ui.painter().circle_stroke(r.center(), radius + 1.5, Stroke::new(1.0, Color32::from_white_alpha((140.0 * hov) as u8)));
             }
             if resp.clicked() && !is_taken && !mine {
                 picked = Some(i);
@@ -386,7 +613,7 @@ fn bot_row(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug + Copy,
                 *cfg = random_bot();
                 edit = BotEdit::Changed;
             }
-            if ui.add(egui::Button::new(RichText::new("🗙").color(BAD)).min_size(egui::vec2(26.0, 24.0))).on_hover_text("Remove").clicked() {
+            if smooth(ui, true, egui::Button::new(RichText::new("🗙").color(BAD)).min_size(egui::vec2(26.0, 24.0))).on_hover_text("Remove").clicked() {
                 edit = BotEdit::Remove;
             }
         } else {
@@ -401,20 +628,19 @@ fn bot_row(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug + Copy,
 fn bot_tools(ui: &mut egui::Ui, bots: &mut Vec<BotConfig>, room: usize) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
-        if ui.add_enabled(room > 0, egui::Button::new("+ Add opponent")).on_disabled_hover_text("Every seat is taken (8 players at most).").clicked() {
+        if smooth(ui, room > 0, egui::Button::new("+ Add opponent")).on_disabled_hover_text("Every seat is taken (8 players at most).").clicked() {
             let cfg = bots.last().copied().unwrap_or_default();
             bots.push(cfg);
             changed = true;
         }
-        if ui
-            .add(egui::Button::new("🎲 Random opponents"))
+        if smooth(ui, true, egui::Button::new("🎲 Random opponents"))
             .on_hover_text("A random number of opponents with random difficulty and style")
             .clicked()
         {
             *bots = random_bots((bots.len() + room).min(5));
             changed = true;
         }
-        if !bots.is_empty() && ui.button("Clear").clicked() {
+        if !bots.is_empty() && smooth(ui, true, egui::Button::new("Clear")).clicked() {
             bots.clear();
             changed = true;
         }
@@ -537,8 +763,7 @@ fn setup_screen(
                 ui.label(RichText::new(sub).color(DIM));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add(egui::Button::new(RichText::new("🎲  Surprise me").size(16.0)).min_size(egui::vec2(160.0, 34.0)))
+                if smooth(ui, true, egui::Button::new(RichText::new("🎲  Surprise me").size(16.0)).min_size(egui::vec2(160.0, 34.0)))
                     .on_hover_text("Random star system, seats and opponents")
                     .clicked()
                 {
@@ -669,7 +894,7 @@ fn setup_screen(
         }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new("Back").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
+            if smooth(ui, true, egui::Button::new(RichText::new("Back").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
                 *screen = MenuScreen::Main;
             }
             if let NetStatus::Connecting(a) = &net.status {
@@ -678,7 +903,7 @@ fn setup_screen(
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = if skirmish { "Start skirmish  ▶" } else { "Open lobby  ▶" };
-                let go = ui.add(egui::Button::new(RichText::new(label).size(18.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(28, 110, 70)).min_size(egui::vec2(210.0, 40.0)));
+                let go = smooth(ui, true, egui::Button::new(RichText::new(label).size(18.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(28, 110, 70)).min_size(egui::vec2(210.0, 40.0)));
                 if go.clicked() {
                     launch(skirmish, settings, state, net, hosted, content, msg);
                 }
@@ -745,7 +970,7 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                 ui.add(egui::Spinner::new().size(12.0));
                 ui.label(RichText::new("searching").small().color(DIM));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("🔄 Refresh").clicked() {
+                    if smooth(ui, true, egui::Button::new("🔄 Refresh").small()).clicked() {
                         lan.refresh();
                     }
                 });
@@ -787,7 +1012,7 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                         };
                         ui.label(RichText::new(status).color(color));
                         ui.label(format!("{:.0} ms", g.ping_ms));
-                        if ui.add_enabled(compatible && !i.in_match && !full, egui::Button::new("Join")).clicked() {
+                        if smooth(ui, compatible && !i.in_match && !full, egui::Button::new("Join")).clicked() {
                             join = Some(g.addr.to_string());
                         }
                         ui.end_row();
@@ -802,7 +1027,7 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                 ui.label("Address");
                 let r = ui.add(egui::TextEdit::singleline(&mut settings.address).hint_text(format!("192.168.1.20:{}", cc_protocol::DEFAULT_PORT)).desired_width(260.0));
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui.add(egui::Button::new("Join").min_size(egui::vec2(80.0, 24.0))).clicked() || enter {
+                if smooth(ui, true, egui::Button::new("Join").min_size(egui::vec2(80.0, 24.0))).clicked() || enter {
                     let mut a = settings.address.trim().to_string();
                     if !a.is_empty() {
                         if !a.contains(':') {
@@ -818,10 +1043,10 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                     ui.label(RichText::new("Recent:").small().color(DIM));
                     let mut forget = None;
                     for a in &settings.recent {
-                        if ui.small_button(a).on_hover_text("Join again").clicked() {
+                        if smooth(ui, true, egui::Button::new(a).small()).on_hover_text("Join again").clicked() {
                             join = Some(a.clone());
                         }
-                        if ui.small_button(RichText::new("🗙").color(DIM)).on_hover_text("Forget").clicked() {
+                        if smooth(ui, true, egui::Button::new(RichText::new("🗙").color(DIM)).small()).on_hover_text("Forget").clicked() {
                             forget = Some(a.clone());
                         }
                         ui.add_space(6.0);
@@ -835,14 +1060,14 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
         });
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new("Back").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
+            if smooth(ui, true, egui::Button::new(RichText::new("Back").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
                 net.disconnect();
                 *screen = MenuScreen::Main;
             }
             if let NetStatus::Connecting(a) = &net.status {
                 ui.add(egui::Spinner::new());
                 ui.label(format!("Connecting to {a} …"));
-                if ui.button("Cancel").clicked() {
+                if smooth(ui, true, egui::Button::new("Cancel")).clicked() {
                     net.disconnect();
                 }
             }
@@ -891,7 +1116,7 @@ fn lobby_screen(
             {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let addr = lan_address().map(|ip| format!("{ip}:{port}")).unwrap_or_else(|| format!("port {port}"));
-                    if ui.small_button("Copy").clicked() {
+                    if smooth(ui, true, egui::Button::new("Copy").small()).clicked() {
                         ui.ctx().copy_text(addr.clone());
                     }
                     ui.label(RichText::new(format!("Friends join with {addr}")).color(TEXT));
@@ -922,7 +1147,7 @@ fn lobby_screen(
                         } else {
                             ui.label(RichText::new("not ready").small().color(DIM));
                         }
-                        if is_host && Some(p.id) != me && ui.small_button("kick").clicked() {
+                        if is_host && Some(p.id) != me && smooth(ui, true, egui::Button::new("kick").small()).clicked() {
                             net.send(ClientMsg::Lobby(LobbyCmd::Kick(p.id)));
                         }
                     });
@@ -995,7 +1220,7 @@ fn lobby_screen(
                         summary(ui, ls);
                         if is_host {
                             ui.add_space(8.0);
-                            if ui.add(egui::Button::new("🎲  Randomize the system")).clicked() {
+                            if smooth(ui, true, egui::Button::new("🎲  Randomize the system")).clicked() {
                                 let mut setup = settings.host.clone();
                                 randomize_system(&mut setup);
                                 let s = MatchSettings { seed: setup.seed, max_players: ls.settings.max_players, size: setup.size, abundance: setup.abundance, start: setup.start };
@@ -1023,7 +1248,7 @@ fn lobby_screen(
         });
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new("Leave").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
+            if smooth(ui, true, egui::Button::new(RichText::new("Leave").size(16.0)).min_size(egui::vec2(110.0, 36.0))).clicked() {
                 net.disconnect();
                 hosted.stop();
                 *screen = MenuScreen::Main;
@@ -1031,7 +1256,7 @@ fn lobby_screen(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if is_host {
                     let waiting: Vec<&str> = ls.players.iter().filter(|p| p.bot.is_none() && p.id != ls.host && !p.ready).map(|p| p.name.as_str()).collect();
-                    let start = ui.add(egui::Button::new(RichText::new("Start match  ▶").size(18.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(28, 110, 70)).min_size(egui::vec2(210.0, 40.0)));
+                    let start = smooth(ui, true, egui::Button::new(RichText::new("Start match  ▶").size(18.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(28, 110, 70)).min_size(egui::vec2(210.0, 40.0)));
                     if start.clicked() {
                         net.send(ClientMsg::Lobby(LobbyCmd::Start));
                     }
@@ -1041,7 +1266,7 @@ fn lobby_screen(
                 } else {
                     let ready = ls.players.iter().find(|p| Some(p.id) == me).is_some_and(|p| p.ready);
                     let (text, fill) = if ready { ("Not ready", PANEL) } else { ("Ready  ✔", Color32::from_rgb(28, 110, 70)) };
-                    if ui.add(egui::Button::new(RichText::new(text).size(18.0).strong()).fill(fill).min_size(egui::vec2(190.0, 40.0))).clicked() {
+                    if smooth(ui, true, egui::Button::new(RichText::new(text).size(18.0).strong()).fill(fill).min_size(egui::vec2(190.0, 40.0))).clicked() {
                         net.send(ClientMsg::Lobby(LobbyCmd::SetReady(!ready)));
                     }
                     ui.label(RichText::new("The host starts the match.").color(DIM));

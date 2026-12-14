@@ -153,6 +153,76 @@ pub fn follow_stars(cam: Query<&GlobalTransform, With<MainCamera>>, mut stars: Q
 }
 
 const BACKDROP: Vec3 = Vec3::new(1100.0, 0.0, 0.0);
+/// Where the home-screen camera rests and what it looks at.
+const BACKDROP_CAM: Vec3 = Vec3::new(1110.0, 55.0, 245.0);
+const BACKDROP_LOOK: Vec3 = Vec3::new(1015.0, 10.0, 0.0);
+
+/// The home-screen intro clock (seconds of `Time`), shared by the menu overlay (`ui/menu.rs`:
+/// hyperspace streaks, flash, title) and the camera. `None` until the menu starts it.
+#[derive(Resource, Default)]
+pub struct MenuIntro {
+    pub start: Option<f32>,
+    /// Models loaded, backdrop built and the frame rate steady: the jump may start (until then
+    /// the menu shows a loading screen, so start-up hitches never land inside the warp).
+    pub ready: bool,
+}
+
+/// Sets `MenuIntro::ready` once the models are loaded, the backdrop exists and 20 frames in a
+/// row took under 25 ms, or at the latest 4 s after the models arrived (slow PCs).
+pub fn menu_intro_ready(
+    time: Res<Time>,
+    models: Option<Res<Models>>,
+    backdrop: Query<(), With<MenuBackdrop>>,
+    mut intro: ResMut<MenuIntro>,
+    mut steady: Local<(u32, f32)>,
+) {
+    if intro.ready {
+        *steady = (0, 0.0);
+        return;
+    }
+    if !models.is_some_and(|m| m.ready) || backdrop.is_empty() {
+        *steady = (0, 0.0);
+        return;
+    }
+    steady.0 = if time.delta_secs() < 0.025 { steady.0 + 1 } else { 0 };
+    steady.1 += time.delta_secs();
+    intro.ready = steady.0 >= 20 || steady.1 > 4.0;
+}
+
+/// When the jump to hyperspace ends with the white flash (seconds into the intro).
+pub const WARP_END: f32 = 2.0;
+/// How long the camera takes to brake from the drop-out point to its place.
+const ARRIVE: f32 = 2.6;
+/// Normal field of view (see `setup_scene`); the arrival starts much wider.
+const FOV: f32 = 0.8;
+
+/// After the flash, the camera drops out of warp far behind its place and brakes hard towards
+/// the planet, unrolling and narrowing the field of view as it settles.
+pub fn menu_camera_intro(
+    time: Res<Time>,
+    intro: Res<MenuIntro>,
+    backdrop: Query<(), With<MenuBackdrop>>,
+    mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
+    mut finished: Local<Option<f32>>,
+) {
+    if backdrop.is_empty() || (intro.start.is_some() && *finished == intro.start) {
+        return;
+    }
+    let Ok((mut t, mut proj)) = cam.single_mut() else { return };
+    // Before the jump the camera already waits at the drop-out point, so everything it will
+    // see there is drawn (and its shaders compiled) behind the loading screen.
+    let k = intro.start.map_or(0.0, |s| ((time.elapsed_secs() - s - WARP_END) / ARRIVE).clamp(0.0, 1.0));
+    let rest = (1.0 - k).powi(4);
+    let back = (BACKDROP_CAM - BACKDROP_LOOK).normalize();
+    *t = Transform::from_translation(BACKDROP_CAM + back * 1400.0 * rest).looking_at(BACKDROP_LOOK, Vec3::Y);
+    t.rotate_local_z(rest * 0.5);
+    if let Projection::Perspective(p) = &mut *proj {
+        p.fov = FOV + 0.9 * rest;
+    }
+    if k >= 1.0 {
+        *finished = intro.start;
+    }
+}
 
 /// A lone home world filling the right half of the home screen. Runs every frame on the home
 /// screen and spawns the backdrop when it is missing (the models are created at start-up).
@@ -194,7 +264,7 @@ pub fn ensure_menu_backdrop(
     spawn_planet_visual(&mut commands, &mut planet_assets, models.sphere.clone(), &planet, mesh, MenuBackdrop);
     *built_with = subdivisions;
     if let Ok(mut t) = cam.single_mut() {
-        *t = Transform::from_translation(BACKDROP + Vec3::new(10.0, 55.0, 245.0)).looking_at(BACKDROP + Vec3::new(-85.0, 10.0, 0.0), Vec3::Y);
+        *t = Transform::from_translation(BACKDROP_CAM).looking_at(BACKDROP_LOOK, Vec3::Y);
     }
 }
 
