@@ -23,7 +23,8 @@ Thumbs.db
 
 # Tooling (local AI/assistant state)
 .serena/
-.claude/
+.claude/*
+!.claude/skills/
 
 # Env / secrets
 .env

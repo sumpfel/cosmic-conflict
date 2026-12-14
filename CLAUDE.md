@@ -6,6 +6,8 @@ Read `docs/GAME_DESIGN.md` (§0 is binding), `docs/STATUS.md` and `docs/ARCHITEC
   `cc_sim` (authoritative simulation), `cc_server`, and the Bevy 0.20 client in `crates/game`.
   Modelled on the owner's MMM project (`~/Dokumente/software/own/rts-game/`), which may be reused.
 - Content changes go into `data/*.ron`; `cargo test --workspace` must stay green.
+  Before adding a unit, building or item read `docs/CONTENT.md` (rules and all components).
+  Code acts on components, never on ids.
   Research is `data/research.ron`, damage rules `data/combat.ron`; simulation and client read
   unit / building numbers through the player's `research::Stats`, not the raw defs.
 - Models are generated, never hand-edited: `blender -b --python tools/blender/build_models.py

@@ -15,6 +15,7 @@
         description: "Planetary headquarters. Trains drones, houses 10 and yields a little metal and crystal.",
         group: Economy,
         cost: (metal: 400, crystal: 100),
+        start: true,
         time: 90.0,
         hp: 2000.0,
         armor: 1.0,

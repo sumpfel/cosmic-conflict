@@ -60,14 +60,14 @@ fn extractor_on_a_far_deposit_mines() {
     // A deposit on the other half of the globe: the whole planet is usable.
     let dep = sim.system.deposits.iter().find(|d| d.planet == planet && d.dir.dot(start) < -0.3).unwrap().clone();
     let ext = sim.content.building_kind("extractor").unwrap();
-    let before = sim.player(0).unwrap().stock[dep.kind.idx()];
+    let before = sim.player(0).unwrap().stock.units(dep.kind.item());
     sim.command(0, GameCommand::Build { builders: drones(&sim, 0), kind: ext, planet, dir: dep.dir.to_array() });
     assert!(sim.buildings.values().any(|b| b.kind == ext && b.deposit == Some(dep.id)));
     run(&mut sim, 90.0);
     let b = sim.buildings.values().find(|b| b.kind == ext).unwrap();
     assert!(b.finished(), "progress {}", b.progress);
     assert!(sim.deposits[dep.id as usize] < dep.amount);
-    let after = sim.player(0).unwrap().stock[dep.kind.idx()];
+    let after = sim.player(0).unwrap().stock.units(dep.kind.item());
     assert!(after > before - 75.0, "{before} -> {after}");
 }
 
@@ -214,10 +214,10 @@ fn research_unlocks_units_and_buildings() {
     // Locked before the research.
     sim.command(0, GameCommand::Build { builders: drones(&sim, 0), kind: bay, planet, dir: site.to_array() });
     assert!(!sim.buildings.values().any(|b| b.kind == bay));
-    let before = sim.player(0).unwrap().stock;
+    let before = sim.player(0).unwrap().stock.clone();
     sim.command(0, GameCommand::Research { building: lab, tech: robotics });
     assert_eq!(sim.buildings[&lab].research, vec![robotics]);
-    assert!(sim.player(0).unwrap().stock[0] < before[0], "paid");
+    assert!(sim.player(0).unwrap().stock.get(0) < before.get(0), "paid");
     sim.command(0, GameCommand::Research { building: lab, tech: robotics });
     assert_eq!(sim.buildings[&lab].research.len(), 1, "no double research");
     let t = sim.content.tech(robotics).time;
@@ -243,10 +243,10 @@ fn research_prerequisites_queue_and_refund() {
     assert!(sim.buildings[&other].research.is_empty());
     sim.command(0, GameCommand::Research { building: lab, tech: du });
     assert_eq!(sim.buildings[&lab].research, vec![ballistics, du]);
-    let stock = sim.player(0).unwrap().stock;
+    let stock = sim.player(0).unwrap().stock.clone();
     sim.command(0, GameCommand::CancelResearch { building: lab });
-    let refunded = sim.player(0).unwrap().stock;
-    assert_eq!(refunded[0], stock[0] + sim.content.tech(du).cost.metal);
+    let refunded = sim.player(0).unwrap().stock.clone();
+    assert_eq!(refunded.get(0), stock.get(0) + sim.content.tech(du).cost.amounts.get(0));
     let t = sim.content.tech(ballistics).time;
     run(&mut sim, t + 1.0);
     assert!(sim.has_tech(0, ballistics) && !sim.has_tech(0, du));

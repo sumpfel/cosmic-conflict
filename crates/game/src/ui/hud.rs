@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use cc_core::content::{ArmorClass, Aura, BuildGroup, ContentDb, Cost, Sensors, Weapon};
 use cc_core::research::{self, TechField, TechKind};
-use cc_core::Res as Kind;
+use cc_core::Amounts;
 use cc_protocol::{ClientMsg, EntityId, GameCommand, LobbyCmd, MAX_RESEARCH_QUEUE, NO_PLANET};
 use egui::{Align2, Color32, RichText};
 
@@ -237,21 +237,33 @@ fn missing_tech(world: &ClientWorld, content: &ContentDb, techs: &[TechKind]) ->
     techs.iter().find(|t| !world.has_tech(**t)).map(|t| format!("Requires research: {}.", content.tech(*t).name))
 }
 
-fn cost_text(ui: &mut egui::Ui, cost: &Cost, stock: [f32; 3]) {
+fn item_color((r, g, b): (u8, u8, u8)) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+/// The cost as short labels ("M100"), red where the stock is short.
+fn cost_parts(content: &ContentDb, cost: &Cost, stock: &Amounts) -> Vec<(String, Color32)> {
+    content
+        .resources()
+        .filter(|(k, ..)| cost.amounts.get(*k) > 0)
+        .map(|(k, item, color)| {
+            let text = format!("{}{}", item.name.chars().next().unwrap_or('?'), cost.amounts.units(k) as u32);
+            (text, if stock.get(k) >= cost.amounts.get(k) { item_color(color) } else { BAD })
+        })
+        .collect()
+}
+
+fn cost_text(ui: &mut egui::Ui, content: &ContentDb, cost: &Cost, stock: &Amounts) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        for r in Kind::ALL {
-            let v = cost.get(r);
-            if v > 0.0 {
-                let c = if stock[r.idx()] >= v { res_color(r) } else { BAD };
-                ui.label(RichText::new(format!("{} {}", &r.label()[..1], v as u32)).small().color(c));
-            }
+        for (text, color) in cost_parts(content, cost, stock) {
+            ui.label(RichText::new(text).small().color(color));
         }
     });
 }
 
-fn affordable(cost: &Cost, stock: [f32; 3]) -> bool {
-    Kind::ALL.iter().all(|r| stock[r.idx()] >= cost.get(*r))
+fn affordable(cost: &Cost, stock: &Amounts) -> bool {
+    stock.missing(&cost.amounts).is_none()
 }
 
 fn bar(ui: &mut egui::Ui, frac: f32, color: Color32, width: f32, text: String) {
@@ -349,7 +361,7 @@ fn research_tree(
     tree: &TreeLayout,
     world: &ClientWorld,
     content: &ContentDb,
-    stock: [f32; 3],
+    stock: &Amounts,
     selected_lab: Option<EntityId>,
 ) -> Option<(EntityId, TechKind, bool)> {
     let (rect, _) = ui.allocate_exact_size(tree.size, egui::Sense::hover());
@@ -443,14 +455,7 @@ fn research_tree(
                 paint_segments(&p, line, &[("queued".into(), RESEARCHING)], 11.0);
             }
             TechState::Available(_) | TechState::Locked(_) => {
-                let mut parts: Vec<(String, Color32)> = Kind::ALL
-                    .iter()
-                    .filter(|k| def.cost.get(**k) > 0.0)
-                    .map(|k| {
-                        let v = def.cost.get(*k);
-                        (format!("{}{}", &k.label()[..1], v as u32), if stock[k.idx()] >= v { res_color(*k) } else { BAD })
-                    })
-                    .collect();
+                let mut parts = cost_parts(content, &def.cost, stock);
                 parts.push((format!("{:.0}s", def.time), DIM));
                 paint_segments(&p, line, &parts, 11.0);
             }
@@ -496,7 +501,7 @@ pub fn hud_ui(
     let ctx = contexts.ctx_mut()?.clone();
     let Some(world) = world else { return Ok(()) };
     let content: &ContentDb = &content.0;
-    let stock = world.my_stats().map(|s| s.stock).unwrap_or([0.0; 3]);
+    let stock = &world.my_stats().map(|s| s.stock.clone()).unwrap_or_default();
 
     // Sounds for new notices.
     if notices.0.len() != hud.seen_notices {
@@ -555,10 +560,10 @@ pub fn hud_ui(
         ui.set_width(screen_w - 24.0);
         ui.horizontal(|ui| {
             if let Some(s) = world.my_stats() {
-                for r in Kind::ALL {
-                    ui.label(RichText::new(r.label()).color(res_color(r)).strong());
-                    ui.label(RichText::new(format!("{:.0}", s.stock[r.idx()])).size(17.0));
-                    ui.label(RichText::new(format!("+{:.1}/s", s.income[r.idx()])).small().color(DIM));
+                for (k, item, color) in content.resources() {
+                    ui.label(RichText::new(&item.name).color(item_color(color)).strong());
+                    ui.label(RichText::new(format!("{:.0}", s.stock.units(k))).size(17.0));
+                    ui.label(RichText::new(format!("+{:.1}/s", s.income.units(k))).small().color(DIM));
                     ui.add_space(14.0);
                 }
                 let pc = if s.pop >= s.pop_cap { BAD } else { Color32::WHITE };
@@ -711,7 +716,7 @@ pub fn hud_ui(
                     let trains = &content.building_trains[b.snap.kind as usize];
                     if !trains.is_empty() {
                         ui.horizontal_wrapped(|ui| {
-                            for k in trains {
+                            for k in trains.iter().filter(|k| !content.unit(**k).obsolete) {
                                 let u = content.unit(*k);
                                 ui.vertical(|ui| {
                                     let locked = missing_tech(&world, content, &content.unit_tech[*k as usize]);
@@ -725,7 +730,7 @@ pub fn hud_ui(
                                     if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                                         net.command(GameCommand::Train { building: b.snap.id, kind: *k });
                                     }
-                                    cost_text(ui, &u.cost, stock);
+                                    cost_text(ui, content, &u.cost, stock);
                                 });
                             }
                         });
@@ -785,7 +790,7 @@ pub fn hud_ui(
                                         if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                                             net.command(GameCommand::Research { building: b.snap.id, tech: t });
                                         }
-                                        cost_text(ui, &def.cost, stock);
+                                        cost_text(ui, content, &def.cost, stock);
                                     });
                                 }
                             });
@@ -882,7 +887,7 @@ pub fn hud_ui(
                 egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                     ui.set_max_width(600.0);
                     for group in BuildGroup::ALL {
-                        let in_group: Vec<u16> = kinds.iter().copied().filter(|k| content.building(*k).group == group).collect();
+                        let in_group: Vec<u16> = kinds.iter().copied().filter(|k| content.building(*k).group == group && !content.building(*k).obsolete).collect();
                         if in_group.is_empty() {
                             continue;
                         }
@@ -906,7 +911,7 @@ pub fn hud_ui(
                                     if btn.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                                         placement.kind = Some(k);
                                     }
-                                    cost_text(ui, &b.cost, stock);
+                                    cost_text(ui, content, &b.cost, stock);
                                 });
                             }
                         });

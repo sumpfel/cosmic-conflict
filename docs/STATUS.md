@@ -234,6 +234,19 @@ _Last updated: 2026-11-30 (first-person mode, personal ship, session 3 — merge
 - Ideas: bots could weigh planet traits when picking colonies; a hazard on lava worlds (units
   standing in lava take damage); moons around giants.
 
+## Content foundation (2026-12-14, backlog package 2)
+
+- **Items** (`data/items.ron`, `cc_core::item`): metal, crystal, gas are rows; any item with
+  `resource` works in `cost` / `income`, stock and top bar. The three-field `Cost` and
+  `stock: [f32; 3]` are gone. Amounts are integer milli-units. `PROTOCOL_VERSION` 7.
+- **Shared header** (`content::Def`) on units, buildings, items; `obsolete`, `icon` new.
+  `start` replaces the hard-coded command centre and drone.
+- **Inventory** (sorted vec) and `transfer()`; used by the player stock. Range and owner checks
+  come with storages.
+- Guide `docs/CONTENT.md`, skill `.claude/skills/add-content`.
+- Open: deposit types are still the three of `cc_core::Res`; bot plans and the `CC_SHOWCASE`
+  helper still name ids.
+
 ## Performance baseline (2026-12-14, ticket O1, with random solar systems)
 
 `cargo run --release -p cc_bot --example bench` (options `--minutes`, `--seed`): 8 Brutal bots,

@@ -7,12 +7,14 @@
 
 pub mod content;
 pub mod geo;
+pub mod item;
 pub mod research;
 pub mod rng;
 pub mod settings;
 pub mod system;
 
 pub use content::ContentDb;
+pub use item::{Amounts, Inventory, ItemKind};
 pub use glam::{Quat, Vec3};
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +33,12 @@ impl Res {
 
     pub fn idx(self) -> usize {
         self as usize
+    }
+
+    /// The item a deposit of this type yields: the first three rows of `data/items.ron`
+    /// (the content loader checks that).
+    pub fn item(self) -> ItemKind {
+        self as ItemKind
     }
 
     pub fn label(self) -> &'static str {

@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::item::{ItemKind, MILLI};
 use crate::content::{Aura, BuildingKind, ContentDb, Cost, DamageKind, Sensors, UnitKind, Weapon};
 
 pub type TechKind = u16;
@@ -213,7 +214,8 @@ pub struct BuildingStats {
     pub aura: Option<Aura>,
     /// Extraction per second.
     pub rate: f32,
-    pub income: [f32; 3],
+    /// Per second, per item.
+    pub income: Vec<(ItemKind, f32)>,
     pub pop: u32,
 }
 
@@ -302,7 +304,7 @@ impl Stats {
                     sensors: sensors(&b.sensors, &m),
                     aura: aura(&b.aura, &m),
                     rate: m[Stat::Extraction as usize].apply(b.rate),
-                    income: b.income.arr().map(|v| if v > 0.0 { inc.apply(v) } else { 0.0 }),
+                    income: b.income.amounts.iter().map(|(k, v)| (k, inc.apply(v as f32 / MILLI))).collect(),
                     pop: if b.pop > 0 { m[Stat::Pop as usize].apply(b.pop as f32).round() as u32 } else { 0 },
                 }
             })

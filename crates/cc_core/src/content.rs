@@ -9,37 +9,101 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::Res;
+use crate::item::{Amounts, ItemDef, ItemKind, milli};
 use crate::research::{Stat, TechDef, TechKind};
 
 pub type UnitKind = u16;
 pub type BuildingKind = u16;
 
-/// An amount of every resource (costs, income per second).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+/// Item amounts as written in the data files (costs, income per second):
+/// `(metal: 100, crystal: 50)`, or `()` for free. Any resource item from `data/items.ron` works.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cost {
-    pub metal: f32,
-    pub crystal: f32,
-    pub gas: f32,
+    written: Vec<(String, f32)>,
+    /// Resolved when the content is loaded.
+    pub amounts: Amounts,
 }
 
 impl Cost {
-    pub fn get(&self, r: Res) -> f32 {
-        match r {
-            Res::Metal => self.metal,
-            Res::Crystal => self.crystal,
-            Res::Gas => self.gas,
-        }
-    }
-
-    pub fn arr(&self) -> [f32; 3] {
-        [self.metal, self.crystal, self.gas]
-    }
-
     pub fn is_zero(&self) -> bool {
-        self.metal == 0.0 && self.crystal == 0.0 && self.gas == 0.0
+        self.amounts.is_empty()
+    }
+
+    fn resolve(&mut self, owner: &str, ids: &HashMap<String, ItemKind>, items: &[ItemDef]) -> Result<(), String> {
+        for (name, value) in &self.written {
+            let kind = *ids.get(name).ok_or_else(|| format!("{owner}: unknown item {name}"))?;
+            if items[kind as usize].resource.is_none() {
+                return Err(format!("{owner}: {name} is not a resource, so it cannot be a cost or income"));
+            }
+            if !value.is_finite() || *value < 0.0 {
+                return Err(format!("{owner}: {name} cannot be negative"));
+            }
+            self.amounts.add(kind, milli(*value));
+        }
+        Ok(())
     }
 }
+
+impl<'de> Deserialize<'de> for Cost {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Written;
+        impl<'de> serde::de::Visitor<'de> for Written {
+            type Value = Cost;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("item amounts like (metal: 100)")
+            }
+
+            fn visit_unit<E>(self) -> Result<Cost, E> {
+                Ok(Cost::default())
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<Cost, M::Error> {
+                let mut cost = Cost::default();
+                while let Some(entry) = map.next_entry::<String, f32>()? {
+                    cost.written.push(entry);
+                }
+                Ok(cost)
+            }
+        }
+        d.deserialize_any(Written)
+    }
+}
+
+impl Serialize for Cost {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(self.written.iter().map(|(k, v)| (k, v)))
+    }
+}
+
+/// The header every content row shares (units, buildings, items). Code that only needs these
+/// works for all three; what a thing *does* is in its optional components.
+pub trait Def {
+    fn id(&self) -> &str;
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
+    fn tags(&self) -> &[String];
+    fn model(&self) -> &str;
+    fn icon(&self) -> &str;
+    /// No longer offered; the row stays so that old ids keep resolving.
+    fn obsolete(&self) -> bool;
+}
+
+macro_rules! impl_def {
+    ($($t:ty),*) => {$(
+        impl Def for $t {
+            fn id(&self) -> &str { &self.id }
+            fn name(&self) -> &str { &self.name }
+            fn description(&self) -> &str { &self.description }
+            fn tags(&self) -> &[String] { &self.tags }
+            fn model(&self) -> &str { &self.model }
+            fn icon(&self) -> &str { &self.icon }
+            fn obsolete(&self) -> bool { self.obsolete }
+        }
+    )*};
+}
+
+impl_def!(UnitDef, BuildingDef, ItemDef);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Domain {
@@ -250,6 +314,13 @@ pub struct UnitDef {
     pub tags: Vec<String>,
     /// Model key for the client.
     pub model: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub obsolete: bool,
+    /// How many of these every player begins with.
+    #[serde(default)]
+    pub start: u32,
 }
 
 impl UnitDef {
@@ -311,6 +382,13 @@ pub struct BuildingDef {
     #[serde(default)]
     pub tags: Vec<String>,
     pub model: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub obsolete: bool,
+    /// The building every player begins with (exactly one row).
+    #[serde(default)]
+    pub start: bool,
 }
 
 /// Damage multipliers of one damage kind against each armour class and against shields.
@@ -375,6 +453,7 @@ impl CombatRules {
 /// The loaded, validated content with resolved references.
 #[derive(Clone, Debug)]
 pub struct ContentDb {
+    pub items: Vec<ItemDef>,
     pub units: Vec<UnitDef>,
     pub buildings: Vec<BuildingDef>,
     pub techs: Vec<TechDef>,
@@ -389,6 +468,7 @@ pub struct ContentDb {
     pub unit_tech: Vec<Vec<TechKind>>,
     pub building_tech: Vec<Vec<TechKind>>,
     pub tech_requires: Vec<Vec<TechKind>>,
+    item_ids: HashMap<String, ItemKind>,
     unit_ids: HashMap<String, UnitKind>,
     building_ids: HashMap<String, BuildingKind>,
     tech_ids: HashMap<String, TechKind>,
@@ -396,6 +476,7 @@ pub struct ContentDb {
     pub hash: u64,
 }
 
+const ITEMS_RON: &str = include_str!("../../../data/items.ron");
 const UNITS_RON: &str = include_str!("../../../data/units.ron");
 const BUILDINGS_RON: &str = include_str!("../../../data/buildings.ron");
 const RESEARCH_RON: &str = include_str!("../../../data/research.ron");
@@ -412,11 +493,11 @@ pub fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
 
 pub const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 
-fn index<T>(items: &[T], id: impl Fn(&T) -> &str, what: &str) -> Result<HashMap<String, u16>, String> {
+fn index<T: Def>(items: &[T], what: &str) -> Result<HashMap<String, u16>, String> {
     let mut ids = HashMap::new();
     for (i, x) in items.iter().enumerate() {
-        if ids.insert(id(x).to_string(), i as u16).is_some() {
-            return Err(format!("duplicate {what} id {}", id(x)));
+        if ids.insert(x.id().to_string(), i as u16).is_some() {
+            return Err(format!("duplicate {what} id {}", x.id()));
         }
     }
     Ok(ids)
@@ -438,17 +519,40 @@ fn check_weapon(owner: &str, w: &Option<Weapon>) -> Result<(), String> {
 impl ContentDb {
     /// The content compiled into the binary.
     pub fn embedded() -> Self {
-        Self::load(UNITS_RON, BUILDINGS_RON, RESEARCH_RON, COMBAT_RON).expect("embedded content is valid")
+        Self::load(ITEMS_RON, UNITS_RON, BUILDINGS_RON, RESEARCH_RON, COMBAT_RON).expect("embedded content is valid")
     }
 
-    pub fn load(units_ron: &str, buildings_ron: &str, research_ron: &str, combat_ron: &str) -> Result<Self, String> {
+    pub fn load(items_ron: &str, units_ron: &str, buildings_ron: &str, research_ron: &str, combat_ron: &str) -> Result<Self, String> {
+        let items: Vec<ItemDef> = ron::from_str(items_ron).map_err(|e| format!("items.ron: {e}"))?;
         let mut units: Vec<UnitDef> = ron::from_str(units_ron).map_err(|e| format!("units.ron: {e}"))?;
         let mut buildings: Vec<BuildingDef> = ron::from_str(buildings_ron).map_err(|e| format!("buildings.ron: {e}"))?;
-        let techs: Vec<TechDef> = ron::from_str(research_ron).map_err(|e| format!("research.ron: {e}"))?;
+        let mut techs: Vec<TechDef> = ron::from_str(research_ron).map_err(|e| format!("research.ron: {e}"))?;
         let combat: CombatRules = ron::from_str(combat_ron).map_err(|e| format!("combat.ron: {e}"))?;
-        let unit_ids = index(&units, |u| &u.id, "unit")?;
-        let building_ids = index(&buildings, |b| &b.id, "building")?;
-        let tech_ids = index(&techs, |t| &t.id, "tech")?;
+        let item_ids = index(&items, "item")?;
+        let unit_ids = index(&units, "unit")?;
+        let building_ids = index(&buildings, "building")?;
+        let mut tech_ids = HashMap::new();
+        for (i, t) in techs.iter().enumerate() {
+            if tech_ids.insert(t.id.clone(), i as u16).is_some() {
+                return Err(format!("duplicate tech id {}", t.id));
+            }
+        }
+        for r in Res::ALL {
+            let row = items.get(r.item() as usize);
+            if !row.is_some_and(|i| i.id == r.label().to_lowercase() && i.resource.is_some()) {
+                return Err(format!("items.ron: row {} must be the resource {}", r.item() + 1, r.label().to_lowercase()));
+            }
+        }
+        for u in &mut units {
+            u.cost.resolve(&u.id, &item_ids, &items)?;
+        }
+        for b in &mut buildings {
+            b.cost.resolve(&b.id, &item_ids, &items)?;
+            b.income.resolve(&b.id, &item_ids, &items)?;
+        }
+        for t in &mut techs {
+            t.cost.resolve(&t.id, &item_ids, &items)?;
+        }
 
         let mut unit_builds = Vec::new();
         let mut unit_tech = Vec::new();
@@ -531,11 +635,11 @@ impl ContentDb {
         if !(0.0..=1.0).contains(&combat.min_damage) || !(0.0..=1.0).contains(&combat.splash_damage) {
             return Err("combat.ron: min_damage and splash_damage are fractions".into());
         }
-        if !building_ids.contains_key("command_center") {
-            return Err("there must be a command_center building".into());
+        if buildings.iter().filter(|b| b.start).count() != 1 {
+            return Err("exactly one building needs `start: true`".into());
         }
-        if !unit_ids.contains_key("drone") {
-            return Err("there must be a drone unit".into());
+        if !units.iter().any(|u| u.start > 0 && u.domain == Domain::Ground) {
+            return Err("at least one ground unit needs a `start` count".into());
         }
 
         // Implicit tags for research effects.
@@ -547,10 +651,11 @@ impl ContentDb {
             b.tags.push("building".into());
         }
         let mut hash = FNV_OFFSET;
-        for file in [units_ron, buildings_ron, research_ron, combat_ron] {
+        for file in [items_ron, units_ron, buildings_ron, research_ron, combat_ron] {
             hash = fnv1a(hash, file.as_bytes());
         }
         Ok(ContentDb {
+            items,
             units,
             buildings,
             techs,
@@ -561,11 +666,25 @@ impl ContentDb {
             unit_tech,
             building_tech,
             tech_requires,
+            item_ids,
             unit_ids,
             building_ids,
             tech_ids,
             hash,
         })
+    }
+
+    pub fn item_kind(&self, id: &str) -> Option<ItemKind> {
+        self.item_ids.get(id).copied()
+    }
+
+    pub fn item(&self, k: ItemKind) -> &ItemDef {
+        &self.items[k as usize]
+    }
+
+    /// The items the player's stock holds, with their interface colour.
+    pub fn resources(&self) -> impl Iterator<Item = (ItemKind, &ItemDef, (u8, u8, u8))> {
+        self.items.iter().enumerate().filter_map(|(k, i)| Some((k as ItemKind, i, i.resource?.color)))
     }
 
     pub fn unit_kind(&self, id: &str) -> Option<UnitKind> {
@@ -629,6 +748,27 @@ mod tests {
         let drone = db.unit_kind("drone").unwrap();
         assert!(db.unit_builds[drone as usize].contains(&db.building_kind("extractor").unwrap()));
         assert!(db.labs().count() >= 1, "research needs a lab");
+    }
+
+    #[test]
+    fn a_new_resource_is_one_row() {
+        let items = ITEMS_RON.trim_end().strip_suffix(']').unwrap().to_string()
+            + r#"(id: "water", name: "Water", resource: Some((color: (1, 2, 3))))]"#;
+        let units = UNITS_RON.replacen("cost: (metal: 50)", "cost: (metal: 50, water: 2.5)", 1);
+        let db = ContentDb::load(&items, &units, BUILDINGS_RON, RESEARCH_RON, COMBAT_RON).unwrap();
+        let water = db.item_kind("water").unwrap();
+        let drone = db.unit(db.unit_kind("drone").unwrap());
+        assert_eq!(drone.cost.amounts.get(water), 2500);
+        assert_eq!(db.resources().count(), 4);
+    }
+
+    #[test]
+    fn broken_item_references_are_reported() {
+        let load = |items: &str, units: &str| ContentDb::load(items, units, BUILDINGS_RON, RESEARCH_RON, COMBAT_RON).unwrap_err();
+        let typo = UNITS_RON.replacen("cost: (metal: 50)", "cost: (metall: 50)", 1);
+        assert!(load(ITEMS_RON, &typo).contains("unknown item metall"));
+        let twice = ITEMS_RON.trim_end().strip_suffix(']').unwrap().to_string() + r#"(id: "gas", name: "Gas")]"#;
+        assert!(load(&twice, UNITS_RON).contains("duplicate item id gas"));
     }
 
     #[test]
