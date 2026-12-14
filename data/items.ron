@@ -1,0 +1,31 @@
+// Items. One row per thing that can be stored. `mass`: grams per unit. `resource`: a bulk good,
+// kept in the player's stock, shown in the top bar and usable in `cost` / `income`.
+// Never rename or delete an id: add a new row and mark the old one `obsolete: true`.
+// The first three rows are the deposits the world generator places: keep them first, in order.
+// How to add things: docs/CONTENT.md.
+[
+    (
+        id: "metal",
+        name: "Metal",
+        description: "Mined from ore deposits.",
+        mass: 1000,
+        tags: ["solid"],
+        resource: Some((color: (200, 200, 212))),
+    ),
+    (
+        id: "crystal",
+        name: "Crystal",
+        description: "Mined from crystal clusters.",
+        mass: 1000,
+        tags: ["solid"],
+        resource: Some((color: (90, 225, 255))),
+    ),
+    (
+        id: "gas",
+        name: "Gas",
+        description: "Drawn from gas vents.",
+        mass: 1000,
+        tags: ["liquid"],
+        resource: Some((color: (140, 255, 120))),
+    ),
+]

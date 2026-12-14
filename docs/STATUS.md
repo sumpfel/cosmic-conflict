@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-12-14 (session 3d: website; merged with session 4: random solar systems, intro, benchmark)._
+_Last updated: 2026-12-14 (session 3d: website; merged with session 4, the intro, the benchmark and the content foundation)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -306,6 +306,8 @@ _Last updated: 2026-12-14 (session 3d: website; merged with session 4: random so
   into every `theme` widget (`theme::fade`, `chosen_fade`: buttons, rows, tiles, segments,
   swatches); egui buttons and combo boxes go through `smooth` / `smooth_hover`. The planet type's
   pros and cons (`preview::planet_info`) show on the HUD's location readout.
+  Then merged with the content foundation: the restyled HUD reads resources through
+  `content.resources()` / `Amounts` (stock readout, price tiles) and hides `obsolete` entries.
 
 ## Session 4 (2026-12-14) — random solar systems with planet types by distance
 
@@ -323,6 +325,19 @@ _Last updated: 2026-12-14 (session 3d: website; merged with session 4: random so
   `a_habitat_on_a_gas_giant_houses_fewer_than_at_home` (sim).
 - Ideas: bots could weigh planet traits when picking colonies; a hazard on lava worlds (units
   standing in lava take damage); moons around giants.
+
+## Content foundation (2026-12-14, backlog package 2)
+
+- **Items** (`data/items.ron`, `cc_core::item`): metal, crystal, gas are rows; any item with
+  `resource` works in `cost` / `income`, stock and top bar. The three-field `Cost` and
+  `stock: [f32; 3]` are gone. Amounts are integer milli-units. `PROTOCOL_VERSION` 7.
+- **Shared header** (`content::Def`) on units, buildings, items; `obsolete`, `icon` new.
+  `start` replaces the hard-coded command centre and drone.
+- **Inventory** (sorted vec) and `transfer()`; used by the player stock. Range and owner checks
+  come with storages.
+- Guide `docs/CONTENT.md`, skill `.claude/skills/add-content`.
+- Open: deposit types are still the three of `cc_core::Res`; bot plans and the `CC_SHOWCASE`
+  helper still name ids.
 
 ## Performance baseline (2026-12-14, ticket O1, with random solar systems)
 

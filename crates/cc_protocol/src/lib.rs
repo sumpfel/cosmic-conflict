@@ -6,7 +6,7 @@
 
 pub mod transport;
 
-use cc_core::PlayerId;
+use cc_core::{Amounts, PlayerId};
 use cc_core::content::{BuildingKind, UnitKind};
 use cc_core::research::TechKind;
 use cc_core::settings::{BotConfig, MatchSettings, SystemSize};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 pub const DEFAULT_PORT: u16 = 47900;
 /// UDP port on which servers answer LAN discovery queries ([`discovery`]).
 pub const DISCOVERY_PORT: u16 = 47901;
@@ -181,9 +181,9 @@ pub struct BuildingSnap {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlayerSnap {
     pub id: PlayerId,
-    pub stock: [f32; 3],
+    pub stock: Amounts,
     /// Resources per second right now.
-    pub income: [f32; 3],
+    pub income: Amounts,
     pub pop: u32,
     pub pop_cap: u32,
     pub defeated: bool,

@@ -14,6 +14,7 @@
         description: "Builds structures anywhere on the planet it stands on.",
         domain: Ground,
         cost: (metal: 50),
+        start: 4,
         time: 10.0,
         pop: 1,
         hp: 40.0,

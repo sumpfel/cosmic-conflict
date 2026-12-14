@@ -234,7 +234,7 @@ cargo run --release -p cc_server -- --bots 2 --difficulty hard \
     <div class="qa">
       <details open><summary>Freunde sehen mein Spiel nicht in der Liste</summary><div class="answer">Die LAN-Suche funktioniert nur im selben Netzwerk und braucht UDP 47901. Gäste-WLANs und manche Schulnetze blockieren solche Anfragen – dann einfach unter <em>Direct connect</em> die Adresse eingeben, die in der Lobby oben steht.</div></details>
       <details><summary>Übers Internet klappt die Verbindung nicht</summary><div class="answer">TCP 47900 (oder der gewählte Port) muss im Router auf den Host weitergeleitet sein. Deine Freunde brauchen deine öffentliche IP-Adresse, nicht die lokale (192.168.…).</div></details>
-      <details><summary>Falsche Spielversion</summary><div class="answer">Server und alle Spieler brauchen dieselbe Protokollversion – sie steht im Menü oben rechts, z. B. <code>PROTOCOL 6</code>. Alle auf denselben Stand bringen (<code>git pull</code>) und neu bauen.</div></details>
+      <details><summary>Falsche Spielversion</summary><div class="answer">Server und alle Spieler brauchen dieselbe Protokollversion – sie steht im Menü oben rechts, z. B. <code>PROTOCOL 7</code>. Alle auf denselben Stand bringen (<code>git pull</code>) und neu bauen.</div></details>
       <details><summary>Der Port ist schon belegt</summary><div class="answer">Läuft vielleicht noch ein Server? Sonst im Host-Menü bzw. mit <code>--port</code> einen anderen Port wählen und ihn den Mitspielern mitteilen.</div></details>
     </div>
   </div>

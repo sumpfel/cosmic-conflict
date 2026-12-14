@@ -24,7 +24,8 @@ use cc_core::content::{Aura, BuildingKind, DamageKind, Domain, Sensors, UnitKind
 use cc_core::research::{self, Stats, TechKind};
 use cc_core::settings::MatchSettings;
 use cc_core::system::{ORBIT_ALTITUDE, PAD_RADIUS, SUN_RADIUS, StarSystem};
-use cc_core::{ContentDb, PlayerId, Vec3, geo};
+use cc_core::item::{MILLI, milli};
+use cc_core::{Amounts, ContentDb, ItemKind, PlayerId, Res, Vec3, geo};
 use cc_protocol::*;
 
 pub const MAX_QUEUE: usize = 5;
@@ -106,8 +107,11 @@ impl Building {
 pub struct PlayerState {
     pub id: PlayerId,
     pub slot: u8,
-    pub stock: [f32; 3],
-    pub income: [f32; 3],
+    pub stock: Amounts,
+    /// Per second.
+    pub income: Amounts,
+    /// Income below one milli-unit, kept for the next tick (per item).
+    carry: Vec<f32>,
     pub pop: u32,
     pub pop_cap: u32,
     pub defeated: bool,
@@ -250,14 +254,21 @@ impl Sim {
             detected: BTreeMap::new(),
         };
         let base = Arc::new(Stats::new(&sim.content, &[]));
-        let cc = sim.content.building_kind("command_center").expect("command_center");
-        let drone = sim.content.unit_kind("drone").expect("drone");
+        let content = sim.content.clone();
+        let cc = content.buildings.iter().position(|b| b.start).expect("validated: one start building") as BuildingKind;
+        // One entry per unit to spawn, in data order.
+        let crew: Vec<UnitKind> = content.units.iter().enumerate().flat_map(|(k, u)| std::iter::repeat_n(k as UnitKind, u.start as usize)).collect();
+        let mut stock = Amounts::default();
+        for (r, amount) in Res::ALL.into_iter().zip(settings.start.amounts()) {
+            stock.add(r.item(), milli(amount));
+        }
         for p in players {
             sim.players.push(PlayerState {
                 id: p.id,
                 slot: p.slot,
-                stock: settings.start.amounts(),
-                income: [0.0; 3],
+                stock: stock.clone(),
+                income: Amounts::default(),
+                carry: vec![0.0; content.items.len()],
                 pop: 0,
                 pop_cap: 0,
                 defeated: false,
@@ -277,9 +288,9 @@ impl Sim {
             b.hp = base.building(cc).hp;
             b.shield = base.building(cc).shield;
             let ring = (sim.content.building(cc).radius + 3.0) / radius;
-            for i in 0..4 {
+            for (i, kind) in crew.iter().enumerate() {
                 let dir = geo::offset(start, 0.4 + i as f32 * 1.5, ring);
-                sim.spawn_unit(p.id, drone, Loc::Ground { planet, dir });
+                sim.spawn_unit(p.id, *kind, Loc::Ground { planet, dir });
             }
             sim.spawn_personal_ship(p.id);
         }
@@ -453,24 +464,23 @@ impl Sim {
         self.content.building_requires[kind as usize].iter().copied().find(|r| !self.has_finished(player, *r))
     }
 
-    fn pay(&mut self, player: PlayerId, cost: [f32; 3]) -> bool {
+    fn pay(&mut self, player: PlayerId, cost: Amounts) -> bool {
         let Some(p) = self.player_mut(player) else { return false };
-        if p.stock.iter().zip(cost).all(|(s, c)| *s >= c) {
-            for (s, c) in p.stock.iter_mut().zip(cost) {
-                *s -= c;
-            }
-            true
-        } else {
-            let missing = cc_core::Res::ALL.iter().find(|r| p.stock[r.idx()] < cost[r.idx()]).map(|r| r.label()).unwrap_or("resources");
-            self.notice(player, format!("Not enough {}.", missing.to_lowercase()));
-            false
+        if let Some(missing) = p.stock.missing(&cost) {
+            let name = self.content.item(missing).name.to_lowercase();
+            self.notice(player, format!("Not enough {name}."));
+            return false;
         }
+        for (kind, amount) in cost.iter() {
+            p.stock.remove(kind, amount);
+        }
+        true
     }
 
-    fn refund(&mut self, player: PlayerId, cost: [f32; 3], factor: f32) {
+    fn refund(&mut self, player: PlayerId, cost: Amounts, factor: f32) {
         if let Some(p) = self.player_mut(player) {
-            for (s, c) in p.stock.iter_mut().zip(cost) {
-                *s += c * factor;
+            for (kind, amount) in cost.iter() {
+                p.stock.add(kind, (amount as f64 * factor as f64).round() as u64);
             }
         }
     }
@@ -617,6 +627,9 @@ impl Sim {
                     self.notice(player, "Builders can only build on the planet they stand on.");
                     return;
                 }
+                if self.content.building(kind).obsolete {
+                    return;
+                }
                 let (dir, deposit) = match self.placement(kind, planet, dir) {
                     Ok(x) => x,
                     Err(e) => {
@@ -624,7 +637,7 @@ impl Sim {
                         return;
                     }
                 };
-                if !self.pay(player, self.content.building(kind).cost.arr()) {
+                if !self.pay(player, self.content.building(kind).cost.amounts.clone()) {
                     return;
                 }
                 let b = self.spawn_building(player, kind, planet, dir, deposit);
@@ -661,7 +674,10 @@ impl Sim {
                     self.notice(player, format!("Requires research: {name}."));
                     return;
                 }
-                if self.pay(player, self.content.unit(kind).cost.arr()) {
+                if self.content.unit(kind).obsolete {
+                    return;
+                }
+                if self.pay(player, self.content.unit(kind).cost.amounts.clone()) {
                     self.buildings.get_mut(&building).expect("exists").queue.push(kind);
                 }
             }
@@ -675,7 +691,7 @@ impl Sim {
                         b.train_time = 0.0;
                         b.stalled = false;
                     }
-                    let cost = self.content.unit(k).cost.arr();
+                    let cost = self.content.unit(k).cost.amounts.clone();
                     self.refund(player, cost, 1.0);
                 }
             }
@@ -688,15 +704,15 @@ impl Sim {
                 let (kind, finished, queue, research) =
                     (b.kind, b.finished(), std::mem::take(&mut b.queue), std::mem::take(&mut b.research));
                 if !finished {
-                    let cost = self.content.building(kind).cost.arr();
+                    let cost = self.content.building(kind).cost.amounts.clone();
                     self.refund(player, cost, 0.75);
                 }
                 for k in queue {
-                    let cost = self.content.unit(k).cost.arr();
+                    let cost = self.content.unit(k).cost.amounts.clone();
                     self.refund(player, cost, 1.0);
                 }
                 for t in research {
-                    let cost = self.content.tech(t).cost.arr();
+                    let cost = self.content.tech(t).cost.amounts.clone();
                     self.refund(player, cost, 1.0);
                 }
             }
@@ -724,7 +740,7 @@ impl Sim {
                     self.notice(player, why);
                     return;
                 }
-                if self.pay(player, self.content.tech(tech).cost.arr()) {
+                if self.pay(player, self.content.tech(tech).cost.amounts.clone()) {
                     self.buildings.get_mut(&building).expect("exists").research.push(tech);
                 }
             }
@@ -737,7 +753,7 @@ impl Sim {
                     if b.research.is_empty() {
                         b.research_time = 0.0;
                     }
-                    let cost = self.content.tech(t).cost.arr();
+                    let cost = self.content.tech(t).cost.amounts.clone();
                     self.refund(player, cost, 1.0);
                 }
             }
@@ -930,14 +946,17 @@ impl Sim {
     }
 
     fn economy(&mut self, dt: f32) {
-        for p in &mut self.players {
-            p.income = [0.0; 3];
-        }
-        let mut gains: Vec<(PlayerId, [f32; 3])> = Vec::new();
+        // Per second: one row of `n` items for every player.
+        let n = self.content.items.len();
+        let mut rates = vec![0.0f32; self.players.len() * n];
         for b in self.buildings.values().filter(|b| b.finished()) {
             let Some(st) = self.stats.get(&b.owner) else { continue };
             let st = st.building(b.kind);
-            let mut rate = st.income;
+            let Some(player) = self.players.iter().position(|p| p.id == b.owner) else { continue };
+            let row = &mut rates[player * n..][..n];
+            for &(kind, rate) in &st.income {
+                row[kind as usize] += rate;
+            }
             if let Some(d) = b.deposit {
                 let left = self.deposits[d as usize];
                 if left > 0.0 {
@@ -945,18 +964,18 @@ impl Sim {
                     let take = (st.rate * mining * dt).min(left);
                     self.deposits[d as usize] = left - take;
                     self.changed_deposits.insert(d);
-                    rate[self.system.deposits[d as usize].kind.idx()] += take / dt;
+                    row[self.system.deposits[d as usize].kind.item() as usize] += take / dt;
                 }
             }
-            gains.push((b.owner, rate));
         }
-        for (owner, rate) in gains {
-            if let Some(p) = self.player_mut(owner) {
-                let rate = rate.map(|r| r * p.bonus);
-                for (i, r) in rate.iter().enumerate() {
-                    p.stock[i] += r * dt;
-                    p.income[i] += r;
-                }
+        for (p, row) in self.players.iter_mut().zip(rates.chunks_exact(n)) {
+            p.income = Amounts::default();
+            for (k, rate) in row.iter().enumerate() {
+                let rate = rate * p.bonus;
+                let due = rate * dt * MILLI + p.carry[k];
+                p.carry[k] = due.fract();
+                p.stock.add(k as ItemKind, due as u64);
+                p.income.add(k as ItemKind, milli(rate));
             }
         }
         self.update_population();
@@ -1598,8 +1617,8 @@ impl Sim {
             .iter()
             .map(|p| PlayerSnap {
                 id: p.id,
-                stock: p.stock,
-                income: p.income,
+                stock: p.stock.clone(),
+                income: p.income.clone(),
                 pop: p.pop,
                 pop_cap: p.pop_cap,
                 defeated: p.defeated,

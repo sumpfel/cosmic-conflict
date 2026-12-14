@@ -30,7 +30,7 @@ use cc_core::content::{BuildingKind, Domain, UnitKind, Weapon};
 use cc_core::research::{Stats, TechKind};
 use cc_core::rng::Rng;
 use cc_core::settings::{BotConfig, BotStyle};
-use cc_core::{PlayerId, Vec3, geo};
+use cc_core::{Amounts, PlayerId, Vec3, geo};
 use cc_protocol::{EntityId, GameCommand, NO_PLANET};
 use cc_sim::{Loc, Order, Sim};
 
@@ -52,33 +52,34 @@ pub fn resolve(config: BotConfig, seed: u64, player: PlayerId) -> BotConfig {
 
 /// Resources the bot can still spend during this decision.
 pub(crate) struct Wallet {
-    cash: [f32; 3],
-    held: [f32; 3],
+    /// Units per item.
+    cash: Vec<f32>,
+    held: Vec<f32>,
     holds: u32,
 }
 
 impl Wallet {
-    fn new(cash: [f32; 3]) -> Wallet {
-        Wallet { cash, held: [0.0; 3], holds: 0 }
+    fn new(cash: Vec<f32>) -> Wallet {
+        Wallet { held: vec![0.0; cash.len()], cash, holds: 0 }
     }
 
     /// Only the resources the purchase needs count: holding back gas must not block a drone.
-    pub(crate) fn can(&self, cost: [f32; 3]) -> bool {
-        (0..3).all(|i| cost[i] <= 0.0 || self.cash[i] - self.held[i] + 1e-3 >= cost[i])
+    pub(crate) fn can(&self, cost: &Amounts) -> bool {
+        cost.iter().all(|(k, _)| self.cash[k as usize] - self.held[k as usize] + 1e-3 >= cost.units(k))
     }
 
-    pub(crate) fn pay(&mut self, cost: [f32; 3]) {
-        for (c, x) in self.cash.iter_mut().zip(cost) {
-            *c -= x;
+    pub(crate) fn pay(&mut self, cost: &Amounts) {
+        for (k, _) in cost.iter() {
+            self.cash[k as usize] -= cost.units(k);
         }
     }
 
     /// Keeps these resources back for something more important (at most `max` holds).
-    pub(crate) fn hold(&mut self, cost: [f32; 3], max: u32) {
+    pub(crate) fn hold(&mut self, cost: &Amounts, max: u32) {
         if self.holds < max {
             self.holds += 1;
-            for (h, x) in self.held.iter_mut().zip(cost) {
-                *h += x;
+            for (k, _) in cost.iter() {
+                self.held[k as usize] += cost.units(k);
             }
         }
     }
@@ -163,8 +164,9 @@ pub(crate) struct Base {
 /// One decision's view of the match.
 pub(crate) struct View {
     pub time: f32,
-    pub stock: [f32; 3],
-    pub income: [f32; 3],
+    /// Units per item.
+    pub stock: Vec<f32>,
+    pub income: Vec<f32>,
     pub pop: u32,
     pub pop_cap: u32,
     /// Population of everything queued in own buildings.
@@ -297,7 +299,7 @@ impl Bot {
         let mut rest: Vec<TechKind> = (0..c.techs.len() as TechKind).filter(|t| !research.contains(t)).collect();
         rest.sort_by(|a, b| {
             let (ta, tb) = (c.tech(*a), c.tech(*b));
-            let cost = |t: &cc_core::research::TechDef| t.cost.metal + t.cost.crystal + t.cost.gas;
+            let cost = |t: &cc_core::research::TechDef| t.cost.amounts.total_units();
             ta.tier.cmp(&tb.tier).then(cost(ta).total_cmp(&cost(tb)))
         });
         research.extend(rest);
@@ -393,7 +395,7 @@ impl Bot {
         }
         // Prefer the home command center as the base centre when there are several cores.
         for base in &mut bases {
-            if let Some(b) = sim.buildings.values().find(|b| b.owner == me && b.planet == base.planet && c.building(b.kind).core && c.building(b.kind).cost.metal > 0.0) {
+            if let Some(b) = sim.buildings.values().find(|b| b.owner == me && b.planet == base.planet && c.building(b.kind).core && !c.building(b.kind).cost.is_zero()) {
                 base.dir = b.dir;
             }
         }
@@ -477,7 +479,7 @@ impl Bot {
                 core: false,
                 stealth: def.stealth,
                 worth,
-                cost: def.cost.metal + def.cost.crystal + def.cost.gas,
+                cost: def.cost.amounts.total_units(),
                 shield: st.shield,
                 heavy: def.armor_class == cc_core::content::ArmorClass::Heavy,
             });
@@ -517,7 +519,7 @@ impl Bot {
                 core: def.core,
                 stealth: false,
                 worth,
-                cost: def.cost.metal + def.cost.crystal + def.cost.gas,
+                cost: def.cost.amounts.total_units(),
                 shield: st.shield + def.aura.map(|a| a.shield).unwrap_or(0.0),
                 heavy: false,
             });
@@ -552,8 +554,8 @@ impl Bot {
 
         View {
             time,
-            stock: p.stock,
-            income: p.income,
+            stock: p.stock.dense(sim.content.items.len()),
+            income: p.income.dense(sim.content.items.len()),
             pop: p.pop,
             pop_cap: p.pop_cap,
             queued_pop,
@@ -630,12 +632,12 @@ impl Bot {
             self.config.difficulty,
             self.config.style,
             roles.join(","),
-            p.stock[0],
-            p.stock[1],
-            p.stock[2],
-            p.income[0],
-            p.income[1],
-            p.income[2],
+            p.stock.units(0),
+            p.stock.units(1),
+            p.stock.units(2),
+            p.income.units(0),
+            p.income.units(1),
+            p.income.units(2),
             p.pop,
             p.pop_cap,
             units,

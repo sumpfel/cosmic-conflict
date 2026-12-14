@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use cc_core::content::{ArmorClass, Aura, BuildGroup, ContentDb, Cost, Sensors, Weapon};
 use cc_core::research::{self, TechField, TechKind};
-use cc_core::Res as Kind;
+use cc_core::Amounts;
 use cc_protocol::{ClientMsg, EntityId, GameCommand, LobbyCmd, MAX_RESEARCH_QUEUE, NO_PLANET};
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
 
@@ -268,20 +268,24 @@ fn missing_tech(world: &ClientWorld, content: &ContentDb, techs: &[TechKind]) ->
     techs.iter().find(|t| !world.has_tech(**t)).map(|t| format!("Requires research: {}.", content.tech(*t).name))
 }
 
-/// The price of something, one part per resource, red where the stock is short.
-fn cost_parts(cost: &Cost, stock: [f32; 3]) -> Vec<(String, Color32)> {
-    Kind::ALL
-        .iter()
-        .filter(|r| cost.get(**r) > 0.0)
-        .map(|r| {
-            let v = cost.get(*r);
-            (format!("{}{}", &r.label()[..1], v as u32), if stock[r.idx()] >= v { res_color(*r) } else { BAD })
+fn item_color((r, g, b): (u8, u8, u8)) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+/// The cost as short labels ("M100"), red where the stock is short.
+fn cost_parts(content: &ContentDb, cost: &Cost, stock: &Amounts) -> Vec<(String, Color32)> {
+    content
+        .resources()
+        .filter(|(k, ..)| cost.amounts.get(*k) > 0)
+        .map(|(k, item, color)| {
+            let text = format!("{}{}", item.name.chars().next().unwrap_or('?'), cost.amounts.units(k) as u32);
+            (text, if stock.get(k) >= cost.amounts.get(k) { item_color(color) } else { BAD })
         })
         .collect()
 }
 
-fn affordable(cost: &Cost, stock: [f32; 3]) -> bool {
-    Kind::ALL.iter().all(|r| stock[r.idx()] >= cost.get(*r))
+fn affordable(cost: &Cost, stock: &Amounts) -> bool {
+    stock.missing(&cost.amounts).is_none()
 }
 
 /// The head of the selection panel: what it is and where, then the name; a tag on the right.
@@ -404,7 +408,7 @@ fn research_tree(
     tree: &TreeLayout,
     world: &ClientWorld,
     content: &ContentDb,
-    stock: [f32; 3],
+    stock: &Amounts,
     selected_lab: Option<EntityId>,
 ) -> Option<(EntityId, TechKind, bool)> {
     let (rect, _) = ui.allocate_exact_size(tree.size, egui::Sense::hover());
@@ -509,7 +513,7 @@ fn research_tree(
             }
             TechState::Available(_) | TechState::Locked(_) => {
                 let locked = matches!(states[t], TechState::Locked(_));
-                let mut parts = cost_parts(&def.cost, stock);
+                let mut parts = cost_parts(content, &def.cost, stock);
                 parts.push((format!("{:.0}s", def.time), DIM));
                 if locked {
                     parts.iter_mut().for_each(|p| p.1 = p.1.gamma_multiply(0.55));
@@ -591,7 +595,7 @@ pub fn hud_ui(
     let ctx = contexts.ctx_mut()?.clone();
     let Some(world) = world else { return Ok(()) };
     let content: &ContentDb = &content.0;
-    let stock = world.my_stats().map(|s| s.stock).unwrap_or([0.0; 3]);
+    let stock = &world.my_stats().map(|s| s.stock.clone()).unwrap_or_default();
 
     // Sounds for new notices.
     if notices.0.len() != hud.seen_notices {
@@ -655,9 +659,9 @@ pub fn hud_ui(
             theme::brand_mark(ui.painter(), r.center(), 8.0);
             ui.painter().vline(r.right() - 0.5, r.top() + 11.0..=r.bottom() - 11.0, Stroke::new(1.0, LINE));
             if let Some(s) = world.my_stats() {
-                for r in Kind::ALL {
-                    let rate = format!("+{:.1}/s", s.income[r.idx()]);
-                    stock_cell(ui, r.label(), Some(res_color(r)), &format!("{:.0}", s.stock[r.idx()]), PAPER, Some(&rate));
+                for (k, item, color) in content.resources() {
+                    let rate = format!("+{:.1}/s", s.income.units(k));
+                    stock_cell(ui, &item.name, Some(item_color(color)), &format!("{:.0}", s.stock.units(k)), PAPER, Some(&rate));
                 }
                 let pc = if s.pop >= s.pop_cap { BAD } else { PAPER };
                 stock_cell(ui, "Population", None, &format!("{} / {}", s.pop, s.pop_cap), pc, None);
@@ -838,7 +842,7 @@ pub fn hud_ui(
                         group_label(ui, "Train");
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                            for k in trains {
+                            for k in trains.iter().filter(|k| !content.unit(**k).obsolete) {
                                 let u = content.unit(*k);
                                 let locked = missing_tech(&world, content, &content.unit_tech[*k as usize]);
                                 let can = affordable(&u.cost, stock) && b.snap.queue.len() < 5 && locked.is_none();
@@ -846,7 +850,7 @@ pub fn hud_ui(
                                     Some(why) => format!("{}\n{why}", u.description),
                                     None => u.description.clone(),
                                 };
-                                let parts = cost_parts(&u.cost, stock);
+                                let parts = cost_parts(content, &u.cost, stock);
                                 let info = if locked.is_some() { TileInfo::Locked } else { TileInfo::Cost(&parts) };
                                 let tile = theme::tile(ui, &u.name, info, can, TILE_W);
                                 if tile.on_hover_text(&tip).clicked() {
@@ -910,7 +914,7 @@ pub fn hud_ui(
                                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                                 for t in avail {
                                     let def = content.tech(t);
-                                    let mut parts = cost_parts(&def.cost, stock);
+                                    let mut parts = cost_parts(content, &def.cost, stock);
                                     parts.push((format!("{:.0}s", def.time), DIM));
                                     let tile = theme::tile(ui, &def.name, TileInfo::Cost(&parts), affordable(&def.cost, stock), TILE_W);
                                     if tile.on_hover_text(tech_tooltip(content, t)).clicked() {
@@ -1038,7 +1042,7 @@ pub fn hud_ui(
                 egui::ScrollArea::vertical().max_height(268.0).show(ui, |ui| {
                     ui.set_max_width(SEL_W);
                     for group in BuildGroup::ALL {
-                        let in_group: Vec<u16> = kinds.iter().copied().filter(|k| content.building(*k).group == group).collect();
+                        let in_group: Vec<u16> = kinds.iter().copied().filter(|k| content.building(*k).group == group && !content.building(*k).obsolete).collect();
                         if in_group.is_empty() {
                             continue;
                         }
@@ -1057,7 +1061,7 @@ pub fn hud_ui(
                                     Some(why) => format!("{}\n{why}", b.description),
                                     None => b.description.clone(),
                                 };
-                                let parts = cost_parts(&b.cost, stock);
+                                let parts = cost_parts(content, &b.cost, stock);
                                 let info = if missing.is_some() { TileInfo::Locked } else { TileInfo::Cost(&parts) };
                                 if theme::tile(ui, &b.name, info, can, TILE_W).on_hover_text(&tip).clicked() {
                                     placement.kind = Some(k);
