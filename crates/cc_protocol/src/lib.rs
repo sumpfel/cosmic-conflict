@@ -6,7 +6,7 @@
 
 pub mod transport;
 
-use cc_core::{Amounts, PlayerId};
+use cc_core::{Amounts, Inventory, ItemKind, PlayerId};
 use cc_core::content::{BuildingKind, UnitKind};
 use cc_core::research::TechKind;
 use cc_core::settings::{BotConfig, MatchSettings, SystemSize};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 pub const DEFAULT_PORT: u16 = 47900;
 /// UDP port on which servers answer LAN discovery queries ([`discovery`]).
 pub const DISCOVERY_PORT: u16 = 47901;
@@ -123,6 +123,14 @@ pub enum GameCommand {
     Disembark,
     /// Where the piloted ship is now (world position); limited like `AvatarMove`.
     ShipMove { pos: [f32; 3] },
+    /// First person: takes everything from a pile on the ground into the bag (as much as
+    /// fits). The avatar must stand close to it.
+    Pickup { pile: EntityId },
+    /// First person: throws `amount` milli-units out of the bag; they land in a new pile at
+    /// `dir` (unit direction from the planet's centre), at most a few metres from the avatar.
+    Drop { item: ItemKind, amount: u64, dir: [f32; 3] },
+    /// First person: holds an item from the bag in the hand (`None` = empty hand).
+    Hold { item: Option<ItemKind> },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -196,6 +204,20 @@ pub struct PlayerSnap {
     pub ship: Option<EntityId>,
     /// The player is flying the personal ship.
     pub piloting: bool,
+    /// What the avatar carries (stays when it steps back to command mode).
+    pub bag: Inventory,
+    /// The item held in the hand; always something the bag contains.
+    pub hand: Option<ItemKind>,
+}
+
+/// Items lying on the ground.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PileSnap {
+    pub id: EntityId,
+    pub planet: u16,
+    /// Unit direction from the planet's centre.
+    pub dir: [f32; 3],
+    pub items: Amounts,
 }
 
 /// A weapon fired (for visual effects).
@@ -214,6 +236,7 @@ pub struct Snapshot {
     /// Deposits whose amount changed since the previous snapshot: (id, amount left).
     pub deposits: Vec<(u32, f32)>,
     pub shots: Vec<Shot>,
+    pub piles: Vec<PileSnap>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -287,6 +310,12 @@ mod tests {
         let m = ClientMsg::Command(GameCommand::AvatarMove { dir: [0.0, 0.6, 0.8] });
         let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
         assert!(matches!(back, ClientMsg::Command(GameCommand::AvatarMove { dir }) if dir == [0.0, 0.6, 0.8]));
+        let m = ClientMsg::Command(GameCommand::Drop { item: 3, amount: 1000, dir: [0.0, 0.6, 0.8] });
+        let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
+        assert!(matches!(back, ClientMsg::Command(GameCommand::Drop { item: 3, amount: 1000, .. })));
+        let m = ClientMsg::Command(GameCommand::Hold { item: Some(3) });
+        let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
+        assert!(matches!(back, ClientMsg::Command(GameCommand::Hold { item: Some(3) })));
         let m = ClientMsg::Lobby(LobbyCmd::Bots(vec![BotConfig::default(); 3]));
         let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
         assert!(matches!(back, ClientMsg::Lobby(LobbyCmd::Bots(b)) if b.len() == 3));

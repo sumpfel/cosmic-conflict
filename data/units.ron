@@ -48,6 +48,7 @@
         radius: 0.6,
         sensors: (sight: 30.0),
         avatar: true,
+        bag: 20000, // grams the bag holds
         tags: ["commander"],
         model: "trooper",
     ),

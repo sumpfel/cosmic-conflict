@@ -48,6 +48,7 @@ impl Plugin for GamePlugin {
                     world::apply_snapshots,
                     world::interpolate,
                     first_person::first_person,
+                    first_person::hand_item,
                     camera::orbit_camera.run_if(first_person::command_view),
                     input::dev_autoplay,
                     input::handle_input.run_if(first_person::command_view),

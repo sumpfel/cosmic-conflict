@@ -306,6 +306,9 @@ pub struct UnitDef {
     /// from first person (`GameCommand::Board`), takes no orders.
     #[serde(default)]
     pub personal_ship: bool,
+    /// Grams the unit's bag holds (avatar only; 0 = no bag). See `GameCommand::Pickup`.
+    #[serde(default)]
+    pub bag: u64,
     /// Research needed before it can be trained.
     #[serde(default)]
     pub tech: Vec<String>,
@@ -579,6 +582,9 @@ impl ContentDb {
             }
             if u.avatar && (u.domain != Domain::Ground || u.pop != 0 || u.colonizer || !u.builds.is_empty()) {
                 return Err(format!("unit {}: an avatar walks, needs no housing and builds nothing", u.id));
+            }
+            if u.bag > 0 && !u.avatar {
+                return Err(format!("unit {}: only an avatar has a bag", u.id));
             }
             if u.personal_ship && (u.domain != Domain::Space || u.pop != 0 || u.colonizer || u.avatar) {
                 return Err(format!("unit {}: a personal ship flies and needs no housing", u.id));

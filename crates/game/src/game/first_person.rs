@@ -11,6 +11,10 @@
 //!   the planet's radius (same density everywhere), so on small moons you jump higher.
 //! * Buildings and landing pads are solid boxes (buildings from their 3D models' bounds).
 //! * Esc returns to command mode (the avatar is removed); dying does too.
+//! * **Items** (SCRUM-47): look at an item lying on the ground (a short ray from the eyes) and
+//!   click to pick it up (`Pickup`); the first thing picked up is held in the hand. Right click
+//!   throws the held item away (`Drop`), Tab / I opens the bag (hold something, drop something).
+//!   The server owns the bag, the piles and the ranges; this file only aims and asks.
 //!
 //! **Personal ship** (waits on the landing pad next to the base)
 //! * E next to it boards (`Board`), F steps out once it has landed (`Disembark`), on any planet.
@@ -32,7 +36,9 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseSc
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use cc_core::content::{BuildingKind, ContentDb};
+use cc_core::item::MILLI;
 use cc_core::system::{PAD_RADIUS, Planet, SUN_RADIUS, StarSystem};
+use cc_core::{ItemKind, geo};
 use cc_protocol::{EntityId, GameCommand, NO_PLANET};
 
 use super::camera::OrbitCam;
@@ -67,6 +73,12 @@ const BLEND_TIME: f32 = 0.35;
 /// Building boxes are shrunk around their middle by this much (round models fill their
 /// bounds less than a box would).
 const BOX_SHRINK: f32 = 0.85;
+/// How far an item can be aimed at (m); the server allows a bit more (`PICKUP_RANGE`).
+const REACH: f32 = 3.5;
+/// An item is hit by the aim ray within this radius around its middle (m).
+const AIM_RADIUS: f32 = 0.7;
+/// A thrown item lands this far in front of the feet (m).
+const THROW_DISTANCE: f32 = 1.6;
 /// How close to the ship E boards it (a bit less than the server's `BOARD_RANGE`).
 const BOARD_REACH: f32 = 7.0;
 
@@ -145,6 +157,10 @@ pub struct FirstPerson {
     /// On foot next to the own ship (the HUD shows "E: board").
     pub near_ship: bool,
     pub climbing: bool,
+    /// The bag window is open (the cursor is free, no mouse look, no clicks in the world).
+    pub bag_open: bool,
+    /// The item pile the eyes are aimed at, close enough to pick up.
+    aimed: Option<EntityId>,
     /// The avatar (kept while the server removes it, so it stays hidden).
     avatar: Option<EntityId>,
     planet: u16,
@@ -182,6 +198,16 @@ impl FirstPerson {
 
     pub fn avatar(&self) -> Option<EntityId> {
         self.avatar
+    }
+
+    pub fn aimed(&self) -> Option<EntityId> {
+        self.aimed
+    }
+
+    /// Where a thrown item lands: a little in front of the feet (unit direction from the
+    /// planet's centre).
+    pub fn throw_spot(&self) -> [f32; 3] {
+        (self.dir + self.forward * (THROW_DISTANCE / self.feet)).normalize().to_array()
     }
 
     pub fn ship_hud(&self) -> Option<ShipHud> {
@@ -320,6 +346,8 @@ fn leave(fp: &mut FirstPerson, orbit: Option<&mut OrbitCam>, world: &ClientWorld
     }
     fp.mode = Mode::Command;
     fp.climbing = false;
+    fp.bag_open = false;
+    fp.aimed = None;
     fp.near_ship = false;
     fp.flight = None;
     fp.blend = None;
@@ -365,7 +393,7 @@ fn blended(fp: &mut FirstPerson, mut pose: Transform, dt: f32) -> Transform {
 #[allow(clippy::too_many_arguments)]
 pub fn first_person(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     (motion, scroll): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
     world: Option<Res<ClientWorld>>,
     content: Res<Content>,
@@ -622,8 +650,14 @@ pub fn first_person(
     }
 
     // --- Walking -------------------------------------------------------------------------------
-    // Died (the server sent a notice), removed, or Esc: back to command mode.
+    // Died (the server sent a notice), removed, or Esc: back to command mode. With the bag open
+    // Esc closes the bag first.
     let alive = mine.is_some() && mine == fp.avatar && fp.avatar.is_some_and(|id| world.units.contains_key(&id));
+    if alive && fp.bag_open && tapped(KeyCode::Escape) {
+        fp.bag_open = false;
+        grab_cursor(&mut cursor_q, true);
+        return;
+    }
     if !alive || tapped(KeyCode::Escape) {
         if alive {
             net.command(GameCommand::LeaveFirstPerson);
@@ -638,14 +672,18 @@ pub fn first_person(
     // Board the own ship standing next to me.
     let feet_pos = planet.center + fp.dir * fp.feet;
     fp.near_ship = my_ship.and_then(|id| world.units.get(&id)).is_some_and(|u| u.pos.distance(feet_pos) < BOARD_REACH);
-    if fp.near_ship && tapped(KeyCode::KeyE) {
+    if fp.near_ship && !fp.bag_open && tapped(KeyCode::KeyE) {
         net.command(GameCommand::Board);
         fp.mode = Mode::Boarding { waited: 0.0 };
         return;
     }
 
     // --- Look ----------------------------------------------------------------------------------
-    let d = motion.delta;
+    if tapped(KeyCode::Tab) || tapped(KeyCode::KeyI) {
+        fp.bag_open = !fp.bag_open;
+        grab_cursor(&mut cursor_q, !fp.bag_open);
+    }
+    let d = if fp.bag_open { Vec2::ZERO } else { motion.delta };
     if d != Vec2::ZERO {
         fp.forward = Quat::from_axis_angle(up, -d.x * LOOK) * fp.forward;
         fp.pitch = (fp.pitch - d.y * LOOK).clamp(-MAX_PITCH, MAX_PITCH);
@@ -717,6 +755,31 @@ pub fn first_person(
         *t = pose;
     }
 
+    // --- Items: aim, pick up, throw ------------------------------------------------------------
+    let aim = look.normalize_or(fp.forward);
+    fp.aimed = world
+        .piles
+        .values()
+        .filter(|p| p.snap.planet == fp.planet)
+        .filter_map(|p| {
+            let middle = p.pos + (p.pos - planet.center).normalize_or(Vec3::Y) * 0.15;
+            geo::ray_sphere(eye, aim, middle, AIM_RADIUS).filter(|t| *t <= REACH).map(|t| (t, p.snap.id))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, id)| id);
+    if !fp.bag_open {
+        if mouse.just_pressed(MouseButton::Left)
+            && let Some(pile) = fp.aimed
+        {
+            net.command(GameCommand::Pickup { pile });
+        }
+        if mouse.just_pressed(MouseButton::Right)
+            && let Some(item) = me.and_then(|s| s.hand)
+        {
+            net.command(GameCommand::Drop { item, amount: MILLI as u64, dir: fp.throw_spot() });
+        }
+    }
+
     // --- Tell the server -----------------------------------------------------------------------
     fp.send_in -= dt;
     if fp.send_in <= 0.0 && fp.dir.distance(fp.sent) > 1e-6 {
@@ -724,6 +787,43 @@ pub fn first_person(
         fp.sent = fp.dir;
         fp.send_in = SEND_EVERY;
     }
+}
+
+/// The held item, drawn as a child of the camera at the lower right.
+#[derive(Component)]
+pub struct HandVisual;
+
+/// Shows the item in the hand while walking (a box in the item's colour and size).
+pub fn hand_item(
+    mut commands: Commands,
+    fp: Res<FirstPerson>,
+    world: Option<Res<ClientWorld>>,
+    content: Res<Content>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    cam_q: Query<Entity, With<MainCamera>>,
+    shown_q: Query<Entity, With<HandVisual>>,
+    mut shown: Local<Option<ItemKind>>,
+) {
+    let want: Option<ItemKind> = world.as_deref().and_then(|w| w.my_stats()).and_then(|s| s.hand).filter(|_| fp.walking());
+    if want == *shown && shown_q.iter().next().is_some() == want.is_some() {
+        return;
+    }
+    for e in &shown_q {
+        commands.entity(e).despawn();
+    }
+    *shown = want;
+    let (Some(kind), Ok(cam)) = (want, cam_q.single()) else { return };
+    let Some(look) = content.0.item(kind).portable else { return };
+    let (w, h, l) = look.size;
+    let (r, g, b) = look.color;
+    // Held like a torch: forward, a little to the right, tilted up.
+    let t = Transform::from_xyz(0.34, -0.3, -0.9 - l * 0.1).with_rotation(Quat::from_euler(EulerRot::YXZ, 0.25, 0.3, 0.0));
+    commands.entity(cam).with_child((
+        HandVisual,
+        t,
+        Mesh3d(meshes.add(Cuboid::new(w, h, l))),
+        MeshMaterial3d(materials.add(StandardMaterial { base_color: Color::srgb_u8(r, g, b), perceptual_roughness: 0.9, ..default() })),
+    ));
 }
 
 #[derive(Component)]

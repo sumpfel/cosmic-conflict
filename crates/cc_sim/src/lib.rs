@@ -24,8 +24,8 @@ use cc_core::content::{Aura, BuildingKind, DamageKind, Domain, Sensors, UnitKind
 use cc_core::research::{self, Stats, TechKind};
 use cc_core::settings::MatchSettings;
 use cc_core::system::{ORBIT_ALTITUDE, PAD_RADIUS, SUN_RADIUS, StarSystem};
-use cc_core::item::{MILLI, milli};
-use cc_core::{Amounts, ContentDb, ItemKind, PlayerId, Res, Vec3, geo};
+use cc_core::item::{MILLI, milli, transfer};
+use cc_core::{Amounts, ContentDb, Inventory, ItemKind, PlayerId, Res, Vec3, geo};
 use cc_protocol::*;
 
 pub const MAX_QUEUE: usize = 5;
@@ -40,6 +40,12 @@ pub const BOARD_RANGE: f32 = 8.0;
 pub const DISEMBARK_HEIGHT: f32 = 22.0;
 /// A parked ship floats this high above the landing pad (m).
 pub const PARK_HEIGHT: f32 = 1.6;
+/// How close the avatar must stand to a pile to pick it up (m); the client aims a bit shorter.
+pub const PICKUP_RANGE: f32 = 4.5;
+/// Farthest a thrown item lands from the avatar (m).
+pub const DROP_RANGE: f32 = 3.0;
+/// Piles lying around at most (a full match must not fill the snapshot).
+pub const MAX_PILES: usize = 400;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Loc {
@@ -103,6 +109,15 @@ impl Building {
     }
 }
 
+/// Items lying on the ground, picked up in first person.
+#[derive(Clone, Debug)]
+pub struct Pile {
+    pub id: EntityId,
+    pub planet: u16,
+    pub dir: Vec3,
+    pub items: Inventory,
+}
+
 #[derive(Clone, Debug)]
 pub struct PlayerState {
     pub id: PlayerId,
@@ -124,6 +139,10 @@ pub struct PlayerState {
     pub ship: Option<EntityId>,
     /// Flying the personal ship (the avatar is inside it).
     pub piloting: bool,
+    /// What the avatar carries; it stays when the player goes back to command mode.
+    pub bag: Inventory,
+    /// The item held in the hand (the bag contains it).
+    pub hand: Option<ItemKind>,
     /// Income and mining multiplier (1 for everyone but the Insane computer opponent).
     pub bonus: f32,
 }
@@ -156,6 +175,8 @@ pub struct Sim {
     pub players: Vec<PlayerState>,
     pub units: BTreeMap<EntityId, Unit>,
     pub buildings: BTreeMap<EntityId, Building>,
+    /// Items on the ground.
+    pub piles: BTreeMap<EntityId, Pile>,
     /// Amount left per deposit (index = deposit id).
     pub deposits: Vec<f32>,
     next_id: EntityId,
@@ -244,6 +265,7 @@ impl Sim {
             players: Vec::new(),
             units: BTreeMap::new(),
             buildings: BTreeMap::new(),
+            piles: BTreeMap::new(),
             deposits,
             next_id: 1,
             shots: Vec::new(),
@@ -277,6 +299,8 @@ impl Sim {
                 avatar: None,
                 ship: None,
                 piloting: false,
+                bag: Inventory::with_capacity(content.avatar_kind().map_or(0, |k| content.unit(k).bag)),
+                hand: None,
                 bonus: p.bonus.max(0.0),
             });
             sim.stats.insert(p.id, base.clone());
@@ -293,6 +317,7 @@ impl Sim {
                 sim.spawn_unit(p.id, *kind, Loc::Ground { planet, dir });
             }
             sim.spawn_personal_ship(p.id);
+            sim.scatter_items(planet, start, radius, sim.system.landing_pad(p.slot).map(|pad| pad.dir));
         }
         sim.update_population();
         sim
@@ -301,6 +326,29 @@ impl Sim {
     fn alloc(&mut self) -> EntityId {
         let id = self.next_id;
         self.next_id += 1;
+        id
+    }
+
+    /// Puts the items with `scatter` on the ground around a home base, away from the landing pad.
+    fn scatter_items(&mut self, planet: u16, start: Vec3, radius: f32, pad: Option<Vec3>) {
+        let content = self.content.clone();
+        for (kind, def) in content.items.iter().enumerate().filter(|(_, d)| d.portable.is_some() && d.scatter > 0) {
+            for i in 0..def.scatter {
+                // Sunflower spiral around the base, 14 m and further out.
+                let dir = geo::offset(start, i as f32 * 2.399_963 + kind as f32 * 1.3, (14.0 + 2.6 * (i as f32).sqrt()) / radius);
+                if pad.is_some_and(|pad| geo::angle_between(dir, pad) < (PAD_RADIUS + 3.0) / radius) {
+                    continue;
+                }
+                let mut items = Inventory::default();
+                items.items.add(kind as ItemKind, MILLI as u64);
+                self.spawn_pile(planet, dir, items);
+            }
+        }
+    }
+
+    fn spawn_pile(&mut self, planet: u16, dir: Vec3, items: Inventory) -> EntityId {
+        let id = self.alloc();
+        self.piles.insert(id, Pile { id, planet, dir, items });
         id
     }
 
@@ -513,6 +561,9 @@ impl Sim {
                 }
             }
             GameCommand::AvatarMove { dir } => self.move_avatar(player, dir),
+            GameCommand::Pickup { pile } => self.pickup(player, pile),
+            GameCommand::Drop { item, amount, dir } => self.drop_item(player, item, amount, dir),
+            GameCommand::Hold { item } => self.hold(player, item),
             GameCommand::Board => self.board(player),
             GameCommand::Disembark => self.disembark(player),
             GameCommand::ShipMove { pos } => self.move_ship(player, pos),
@@ -762,6 +813,79 @@ impl Sim {
                     p.surrendered = true;
                 }
             }
+        }
+    }
+
+    /// Where the walking avatar stands: planet, direction from its centre, world position.
+    fn avatar_spot(&self, player: PlayerId) -> Option<(u16, Vec3, Vec3)> {
+        let p = self.player(player)?;
+        let u = self.units.get(&p.avatar?)?;
+        let Loc::Ground { planet, dir } = u.loc else { return None };
+        Some((planet, dir, self.system.planets[planet as usize].ground(dir)))
+    }
+
+    /// Everything from a pile near the avatar goes into the bag, as much as fits. An empty hand
+    /// takes the first thing picked up.
+    fn pickup(&mut self, player: PlayerId, id: EntityId) {
+        let Some((planet, _, feet)) = self.avatar_spot(player) else { return };
+        let Some(pile) = self.piles.get(&id) else { return };
+        if pile.planet != planet || self.system.planets[planet as usize].ground(pile.dir).distance(feet) > PICKUP_RANGE {
+            self.notice(player, "Too far away.");
+            return;
+        }
+        let content = self.content.clone();
+        let mut pile = self.piles.remove(&id).expect("checked above");
+        let Some(p) = self.players.iter_mut().find(|p| p.id == player) else { return };
+        let mut full = false;
+        for (kind, amount) in pile.items.items.iter().collect::<Vec<_>>() {
+            // Whole units only once the bag is limited by its mass.
+            let take = amount.min(p.bag.room_for(&content.items, kind) / MILLI as u64 * MILLI as u64);
+            full |= take < amount;
+            if take > 0 && transfer(&content.items, &mut pile.items, &mut p.bag, kind, take).is_ok() && p.hand.is_none() {
+                p.hand = Some(kind);
+            }
+        }
+        if !pile.items.items.is_empty() {
+            self.piles.insert(id, pile);
+        }
+        if full {
+            self.notice(player, "Your bag is full.");
+        }
+    }
+
+    /// Throws `amount` out of the bag into a new pile at most `DROP_RANGE` from the avatar.
+    fn drop_item(&mut self, player: PlayerId, item: ItemKind, amount: u64, dir: [f32; 3]) {
+        let Some((planet, here, _)) = self.avatar_spot(player) else { return };
+        let Some(goal) = vec(dir).map(Vec3::normalize) else { return };
+        if amount == 0 || item as usize >= self.content.items.len() {
+            return;
+        }
+        if self.piles.len() >= MAX_PILES {
+            self.notice(player, "Too many things lie around already.");
+            return;
+        }
+        let (spot, _) = geo::step_towards(here, goal, DROP_RANGE / self.system.planets[planet as usize].radius);
+        let content = self.content.clone();
+        let Some(p) = self.players.iter_mut().find(|p| p.id == player) else { return };
+        let mut pile = Inventory::default();
+        if transfer(&content.items, &mut p.bag, &mut pile, item, amount).is_err() {
+            return;
+        }
+        if p.hand == Some(item) && p.bag.items.get(item) == 0 {
+            p.hand = None;
+        }
+        self.spawn_pile(planet, spot, pile);
+    }
+
+    /// Holds an item of the bag in the hand (`None` empties the hand).
+    fn hold(&mut self, player: PlayerId, item: Option<ItemKind>) {
+        if self.avatar_spot(player).is_none() {
+            return;
+        }
+        if let Some(p) = self.player_mut(player)
+            && item.is_none_or(|k| p.bag.items.get(k) > 0)
+        {
+            p.hand = item;
         }
     }
 
@@ -1626,10 +1750,13 @@ impl Sim {
                 avatar: p.avatar,
                 ship: p.ship,
                 piloting: p.piloting,
+                bag: p.bag.clone(),
+                hand: p.hand,
             })
             .collect();
+        let piles = self.piles.values().map(|p| PileSnap { id: p.id, planet: p.planet, dir: arr(p.dir), items: p.items.items.clone() }).collect();
         let deposits = std::mem::take(&mut self.changed_deposits).into_iter().map(|d| (d, self.deposits[d as usize])).collect();
-        Snapshot { tick: self.tick, players, units, buildings, deposits, shots: std::mem::take(&mut self.shots) }
+        Snapshot { tick: self.tick, players, units, buildings, deposits, shots: std::mem::take(&mut self.shots), piles }
     }
 }
 

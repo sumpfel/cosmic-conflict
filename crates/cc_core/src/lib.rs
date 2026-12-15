@@ -14,7 +14,7 @@ pub mod settings;
 pub mod system;
 
 pub use content::ContentDb;
-pub use item::{Amounts, Inventory, ItemKind};
+pub use item::{Amounts, Inventory, ItemKind, Portable};
 pub use glam::{Quat, Vec3};
 
 use serde::{Deserialize, Serialize};

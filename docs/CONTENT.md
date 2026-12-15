@@ -121,6 +121,9 @@ Then put `"heavy_drone"` into the `trains` list of a building.
 | `pop` | building | housing |
 | `tech` | unit, building | research needed first (`data/research.ron`) |
 | `resource` | item | a stock item |
+| `portable` | item | can be picked up, carried, held (`color`, box `size` in m) |
+| `scatter` | item | how many lie around every home base at the start (portable only) |
+| `bag` | unit (avatar) | grams the avatar's bag holds |
 | `mass` | item | weight in an inventory |
 
 ## Inventories

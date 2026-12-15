@@ -25,6 +25,15 @@ pub struct Resource {
     pub color: (u8, u8, u8),
 }
 
+/// Marks an item as a thing the avatar can pick up, carry in its bag and hold in its hand.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Portable {
+    /// sRGB colour of the box drawn for it on the ground and in the hand.
+    pub color: (u8, u8, u8),
+    /// Size of that box in metres: width, height, length.
+    pub size: (f32, f32, f32),
+}
+
 /// One row of `data/items.ron`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ItemDef {
@@ -46,6 +55,12 @@ pub struct ItemDef {
     pub mass: u64,
     #[serde(default)]
     pub resource: Option<Resource>,
+    /// Can be picked up, carried and held (first person).
+    #[serde(default)]
+    pub portable: Option<Portable>,
+    /// How many lie around every home base when the match starts (portable items only).
+    #[serde(default)]
+    pub scatter: u32,
 }
 
 /// How much of each item: sorted by kind, no zero entries.
@@ -143,6 +158,20 @@ pub enum TransferError {
 }
 
 impl Inventory {
+    /// An empty container holding at most `grams` (0 = unlimited).
+    pub fn with_capacity(grams: u64) -> Self {
+        Inventory { max_mass: (grams > 0).then_some(grams), ..Default::default() }
+    }
+
+    /// How many milli-units of `kind` still fit (limited by `max_mass` only).
+    pub fn room_for(&self, items: &[ItemDef], kind: ItemKind) -> u64 {
+        let (Some(max), mass) = (self.max_mass, items[kind as usize].mass) else { return u64::MAX };
+        if mass == 0 {
+            return u64::MAX;
+        }
+        max.saturating_sub(self.mass(items)) * MILLI as u64 / mass
+    }
+
     pub fn accepts(&self, item: &ItemDef) -> bool {
         self.filter.is_empty() || self.filter.iter().any(|t| item.tags.contains(t))
     }
@@ -188,6 +217,8 @@ mod tests {
             obsolete: false,
             mass,
             resource: None,
+            portable: None,
+            scatter: 0,
         }
     }
 

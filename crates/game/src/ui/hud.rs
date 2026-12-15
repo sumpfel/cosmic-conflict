@@ -268,6 +268,13 @@ fn missing_tech(world: &ClientWorld, content: &ContentDb, techs: &[TechKind]) ->
     techs.iter().find(|t| !world.has_tech(**t)).map(|t| format!("Requires research: {}.", content.tech(*t).name))
 }
 
+/// "2 × Stick" / "Stick" for an amount in milli-units.
+fn item_label(content: &ContentDb, kind: cc_core::ItemKind, milli: u64) -> String {
+    let units = milli as f32 / cc_core::item::MILLI;
+    let name = &content.item(kind).name;
+    if (units - 1.0).abs() < 1e-3 { name.clone() } else { format!("{units:.0} × {name}") }
+}
+
 fn item_color((r, g, b): (u8, u8, u8)) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
@@ -1155,13 +1162,83 @@ pub fn hud_ui(
                         ui.label(strong("Board your ship", 15.0).color(SIGNAL));
                     });
                 }
+                // What the eyes are aimed at, and what is in the hand.
+                if let Some(pile) = fp.aimed().and_then(|id| world.piles.get(&id)) {
+                    let names: Vec<String> = pile.snap.items.iter().map(|(k, n)| item_label(content, k, n)).collect();
+                    ui.horizontal(|ui| {
+                        theme::key(ui, "Click");
+                        ui.label(strong(format!("Pick up {}", names.join(", ")), 15.0).color(SIGNAL));
+                    });
+                }
+                if let Some(item) = world.my_stats().and_then(|s| s.hand) {
+                    ui.horizontal(|ui| {
+                        theme::key(ui, "Right click");
+                        ui.label(strong(format!("Throw away {}", content.item(item).name), 15.0).color(PAPER));
+                    });
+                }
                 if fp.climbing {
                     ui.label(caps("climbing", 11.0).color(SIGNAL));
                 }
-                theme::keys(ui, &[("WASD", "walk"), ("Shift", "sprint"), ("Space", "jump"), ("Esc", "back")]);
+                theme::keys(ui, &[("WASD", "walk"), ("Shift", "sprint"), ("Space", "jump"), ("Tab", "bag"), ("Esc", "back")]);
                 ui.label(RichText::new("Walk into a wall to climb it.").small().color(DIM));
             });
         });
+    }
+    // --- Bag window (Tab / I in first person) -----------------------------------------------
+    if fp.walking() && fp.bag_open {
+        let bag = world.my_stats().map(|s| (s.bag.clone(), s.hand)).unwrap_or_default();
+        let mut open = true;
+        egui::Window::new(caps("Bag", 12.5).color(DIM))
+            .id(egui::Id::new("bag_window"))
+            .frame(egui::Frame::window(&ctx.global_style()).fill(INK))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::RIGHT_CENTER, vec2(-24.0, 0.0))
+            .show(&ctx, |ui| {
+                ui.set_width(360.0);
+                let used = bag.0.mass(&content.items) as f32;
+                let cap = bag.0.max_mass.map(|m| m as f32);
+                match cap {
+                    Some(cap) => theme::stat_bar(ui, "Load", (used / cap).clamp(0.0, 1.0), SIGNAL, format!("{:.1} / {:.1} kg", used / 1000.0, cap / 1000.0), 220.0),
+                    None => {
+                        ui.label(mono(format!("{:.1} kg", used / 1000.0), 13.0).color(PAPER));
+                    }
+                }
+                ui.add_space(6.0);
+                theme::hairline(ui);
+                if bag.0.items.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Empty. Click items on the ground to pick them up.").color(DIM));
+                }
+                for (kind, amount) in bag.0.items.iter() {
+                    let held = bag.1 == Some(kind);
+                    ui.horizontal(|ui| {
+                        ui.label(strong(item_label(content, kind, amount), 15.0).color(if held { SIGNAL } else { PAPER }));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::small_button(ui, "Throw", BAD).clicked() {
+                                net.command(GameCommand::Drop { item: kind, amount: cc_core::item::MILLI as u64, dir: fp.throw_spot() });
+                            }
+                            if held {
+                                theme::tag(ui, "in hand", SIGNAL);
+                            } else if theme::small_button(ui, "Hold", PAPER).clicked() {
+                                net.command(GameCommand::Hold { item: Some(kind) });
+                            }
+                        });
+                    });
+                }
+                if bag.1.is_some() {
+                    ui.add_space(6.0);
+                    if theme::small_button(ui, "Empty hand", DIM).clicked() {
+                        net.command(GameCommand::Hold { item: None });
+                    }
+                }
+                ui.add_space(4.0);
+                ui.label(RichText::new("Tab or Esc closes the bag.").small().color(FAINT));
+            });
+        if !open {
+            fp.bag_open = false;
+        }
     }
     if let Some(s) = fp.ship_hud() {
         egui::Area::new("ship_hud".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -24.0)).show(&ctx, |ui| {

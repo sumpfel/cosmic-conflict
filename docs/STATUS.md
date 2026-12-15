@@ -339,6 +339,23 @@ _Last updated: 2026-12-14 (session 3d: website; merged with session 4, the intro
 - Open: deposit types are still the three of `cc_core::Res`; bot plans and the `CC_SHOWCASE`
   helper still name ids.
 
+## Bag, piles and held items (2026-12-15, SCRUM-47)
+
+- **Items on the ground** (`Sim::piles`, `PileSnap`): sticks (`scatter: 8` on the item) lie around
+  every home base at the start. **Bag** (`PlayerState::bag`, size from the avatar's `bag` grams,
+  20 kg) and **hand** (`hand`) belong to the player and survive leaving first person.
+- **Commands** (all server-checked, avatar must walk): `Pickup { pile }` (range 4.5 m, takes what
+  fits, an empty hand takes the first thing), `Drop { item, amount, dir }` (lands at most 3 m
+  away, max 400 piles), `Hold { item }`. `PROTOCOL_VERSION` 8.
+- **Client** (`first_person.rs`): aim ray 3.5 m, **left click** picks up, **right click** throws
+  the held item, **Tab / I** opens the bag window (Hold / Throw, load bar), Esc closes it first.
+  The held item is drawn as a box in the lower right; piles are boxes from `portable` (colour,
+  size), no Blender model needed.
+- Tests: `items_lie_around_the_base_and_can_be_picked_up_held_and_thrown`,
+  `a_full_bag_takes_what_fits_and_leaves_the_rest`, protocol round trip.
+- Not play-tested yet. Open: every player's bag is in every snapshot (interest filtering = O3);
+  per-planet stock and storages (SCRUM-70 rest); weapons = SCRUM-48 builds on `hand`.
+
 ## Performance baseline (2026-12-14, ticket O1, with random solar systems)
 
 `cargo run --release -p cc_bot --example bench` (options `--minutes`, `--seed`): 8 Brutal bots,

@@ -439,6 +439,93 @@ fn first_person_avatar_spawns_moves_and_dies() {
     assert!(sim.take_notices().iter().any(|(p, t)| *p == 0 && t.contains("killed")));
 }
 
+/// A stick lies near every base, the bag starts empty.
+fn stick(sim: &Sim) -> ItemKind {
+    sim.content.items.iter().position(|d| d.portable.is_some() && d.scatter > 0).expect("a scattered item") as ItemKind
+}
+
+#[test]
+fn items_lie_around_the_base_and_can_be_picked_up_held_and_thrown() {
+    let mut sim = new_sim(2);
+    let (planet, _) = home(&sim, 0);
+    let r = sim.system.planets[planet as usize].radius;
+    let stick = stick(&sim);
+    let content = sim.content.clone();
+    let per_player = content.item(stick).scatter as usize;
+    assert!(sim.piles.len() >= per_player && sim.piles.len() <= 2 * per_player, "sticks around both bases");
+    assert!(sim.player(0).unwrap().bag.items.is_empty());
+
+    // Nothing works without a walking avatar.
+    let (&pile, _) = sim.piles.iter().find(|(_, p)| p.planet == planet).unwrap();
+    sim.command(0, GameCommand::Pickup { pile });
+    assert!(sim.piles.contains_key(&pile));
+
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let me = sim.player(0).unwrap().avatar.unwrap();
+    // Too far away: refused with a notice, the pile stays.
+    sim.command(0, GameCommand::AvatarMove { dir: (-sim.piles[&pile].dir).to_array() });
+    sim.command(0, GameCommand::Pickup { pile });
+    assert!(sim.piles.contains_key(&pile));
+    assert!(sim.take_notices().iter().any(|(p, t)| *p == 0 && t.contains("far")));
+
+    // Teleport next to it (the test moves the unit directly) and pick it up: it goes into the
+    // empty hand as well.
+    let at = sim.piles[&pile].dir;
+    sim.units.get_mut(&me).unwrap().loc = Loc::Ground { planet, dir: geo::offset(at, 0.0, 1.0 / r) };
+    sim.command(0, GameCommand::Pickup { pile });
+    assert!(!sim.piles.contains_key(&pile), "the pile is gone");
+    let p = sim.player(0).unwrap();
+    assert_eq!(p.bag.items.get(stick), MILLI as u64);
+    assert_eq!(p.hand, Some(stick));
+    let snap = sim.snapshot();
+    assert_eq!(snap.players[0].hand, Some(stick));
+    assert_eq!(snap.players[0].bag.items.get(stick), MILLI as u64);
+    assert_eq!(snap.piles.len(), sim.piles.len());
+
+    // Holding something the bag does not contain is refused; an empty hand is fine.
+    sim.command(0, GameCommand::Hold { item: Some(0) });
+    assert_eq!(sim.player(0).unwrap().hand, Some(stick));
+    sim.command(0, GameCommand::Hold { item: None });
+    assert_eq!(sim.player(0).unwrap().hand, None);
+    sim.command(0, GameCommand::Hold { item: Some(stick) });
+    assert_eq!(sim.player(0).unwrap().hand, Some(stick));
+
+    // Throwing it far away lands it no farther than DROP_RANGE; the hand empties.
+    let before = sim.piles.len();
+    let Loc::Ground { dir: here, .. } = sim.units[&me].loc else { panic!() };
+    sim.command(0, GameCommand::Drop { item: stick, amount: MILLI as u64, dir: (-here).to_array() });
+    assert_eq!(sim.piles.len(), before + 1);
+    let thrown = sim.piles.values().last().unwrap();
+    assert!(geo::angle_between(thrown.dir, here) * r <= DROP_RANGE + 0.01, "thrown too far");
+    assert_eq!(thrown.items.items.get(stick), MILLI as u64);
+    let p = sim.player(0).unwrap();
+    assert!(p.bag.items.is_empty() && p.hand.is_none());
+    // Dropping what is not there changes nothing.
+    sim.command(0, GameCommand::Drop { item: stick, amount: MILLI as u64, dir: here.to_array() });
+    assert_eq!(sim.piles.len(), before + 1);
+}
+
+#[test]
+fn a_full_bag_takes_what_fits_and_leaves_the_rest() {
+    let mut sim = new_sim(1);
+    let (planet, _) = home(&sim, 0);
+    let r = sim.system.planets[planet as usize].radius;
+    let stick = stick(&sim);
+    let mass = sim.content.item(stick).mass;
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let me = sim.player(0).unwrap().avatar.unwrap();
+    let Loc::Ground { dir: here, .. } = sim.units[&me].loc else { panic!() };
+    // The bag holds three sticks at most.
+    sim.player_mut(0).unwrap().bag.max_mass = Some(mass * 3);
+    let mut items = Inventory::default();
+    items.items.add(stick, 5 * MILLI as u64);
+    let pile = sim.spawn_pile(planet, geo::offset(here, 0.0, 1.0 / r), items);
+    sim.command(0, GameCommand::Pickup { pile });
+    assert_eq!(sim.player(0).unwrap().bag.items.get(stick), 3 * MILLI as u64);
+    assert_eq!(sim.piles[&pile].items.items.get(stick), 2 * MILLI as u64, "the rest stays");
+    assert!(sim.take_notices().iter().any(|(_, t)| t.contains("full")));
+}
+
 #[test]
 fn enemies_shoot_at_an_avatar() {
     let mut sim = new_sim(2);

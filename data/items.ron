@@ -28,4 +28,13 @@
         tags: ["liquid"],
         resource: Some((color: (140, 255, 120))),
     ),
+    (
+        id: "stick",
+        name: "Stick",
+        description: "A branch. Pick it up with a click, hold it, throw it away with a right click.",
+        mass: 400,
+        tags: ["wood"],
+        portable: Some((color: (140, 98, 58), size: (0.07, 0.07, 1.1))),
+        scatter: 8, // lying around every home base at the start
+    ),
 ]

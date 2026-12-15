@@ -42,6 +42,14 @@ pub struct BuildingView {
     pub up: Vec3,
 }
 
+/// Items lying on the ground (a box in the item's colour and size).
+pub struct PileView {
+    pub snap: PileSnap,
+    pub entity: Entity,
+    /// Where it lies on the terrain.
+    pub pos: Vec3,
+}
+
 #[derive(Resource)]
 pub struct ClientWorld {
     pub system: Arc<StarSystem>,
@@ -50,6 +58,7 @@ pub struct ClientWorld {
     pub stats: HashMap<PlayerId, PlayerSnap>,
     pub units: BTreeMap<EntityId, UnitView>,
     pub buildings: BTreeMap<EntityId, BuildingView>,
+    pub piles: BTreeMap<EntityId, PileView>,
     pub deposits: Vec<f32>,
     pub deposit_entities: Vec<Entity>,
     /// Effective stats per player (data + their finished research), recomputed when it changes.
@@ -67,6 +76,7 @@ impl ClientWorld {
             stats: HashMap::new(),
             units: BTreeMap::new(),
             buildings: BTreeMap::new(),
+            piles: BTreeMap::new(),
             deposits,
             deposit_entities,
             effective: HashMap::new(),
@@ -158,6 +168,7 @@ pub fn apply_snapshots(
     models: Res<Models>,
     content: Res<Content>,
     mut effects: ResMut<Effects>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     mut deposit_q: Query<(&mut Transform, &mut Visibility), With<DepositVisual>>,
 ) {
     let Some(mut world) = world else { return };
@@ -224,6 +235,40 @@ pub fn apply_snapshots(
             if let Some(v) = world.buildings.remove(&id) {
                 commands.entity(v.entity).despawn();
                 effects.explosion(v.pos, content.building(v.snap.kind).radius * 1.6);
+            }
+        }
+
+        // Items on the ground: a box per pile, lying at a fixed random angle.
+        let mut seen = Vec::with_capacity(snap.piles.len());
+        for s in snap.piles {
+            seen.push(s.id);
+            if let Some(v) = world.piles.get_mut(&s.id) {
+                v.snap = s;
+                continue;
+            }
+            let Some(planet) = world.system.planet(s.planet) else { continue };
+            let up = Vec3::from_array(s.dir);
+            let pos = planet.surface(up);
+            let look = s.items.iter().find_map(|(k, _)| content.item(k).portable).unwrap_or(cc_core::Portable { color: (200, 200, 200), size: (0.3, 0.3, 0.3) });
+            let (w, h, l) = look.size;
+            let spin = Quat::from_axis_angle(up, s.id as f32 * 1.7);
+            let t = Transform::from_translation(pos + up * (h * 0.5 + 0.02)).looking_to(spin * up.any_orthonormal_vector(), up);
+            let (r, g, b) = look.color;
+            let entity = commands
+                .spawn((
+                    WorldEntity,
+                    t,
+                    Mesh3d(meshes.add(Cuboid::new(w, h, l))),
+                    MeshMaterial3d(materials.add(StandardMaterial { base_color: Color::srgb_u8(r, g, b), perceptual_roughness: 0.9, ..default() })),
+                ))
+                .id();
+            world.piles.insert(s.id, PileView { snap: s, entity, pos });
+        }
+        seen.sort_unstable();
+        let gone: Vec<EntityId> = world.piles.keys().copied().filter(|id| seen.binary_search(id).is_err()).collect();
+        for id in gone {
+            if let Some(v) = world.piles.remove(&id) {
+                commands.entity(v.entity).despawn();
             }
         }
 
