@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-12-14 (session 3d: website; merged with session 4, the intro, the benchmark and the content foundation)._
+_Last updated: 2026-12-15 (session 3e: website main page — logo, signpost, footer template, responsive fixes)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -354,6 +354,25 @@ on the same PC.
 
 Snapshots: 472.2 KB/s per client (largest 81.3 KB), 3.8 MB/s server upload for 8 clients.
 Network sends are not timed. Client FPS with 8 players: not measured yet.
+
+## Session 3e (2026-12-15) — website main page (user story "Website Main page")
+
+- **Logo**: `website/img/shared/logo.svg` — planet with a ring that passes behind and in front of
+  it, in the site's paper / signal colours. Used in the navigation of all 9 pages, as the favicon
+  and in the footer; it replaces the CSS stand-in planet (`.brand-mark`, now `.brand-logo`).
+- **Start page**: new section "00 Wegweiser" under the key-data strip — four tiles (Download,
+  Erklärung, Community, Team) with the menu's names, so visitors reach the subpages without the menu.
+- **Footer template** (same on all pages): logo + short description + key facts (status,
+  platform, licence), columns Spiel / Projekt and a Kontakt block (GitHub issues, Mitmachen →
+  `community.html#mitmachen`, e-mail placeholder "folgt", school project). The e-mail and
+  Impressum / Datenschutz are still to be filled in (`website/README.md`).
+- **Responsive**: checked with headless Chromium at 320, 360, 390, 768, 820, 1024 and 1440 px; no page
+  overflows sideways any more. Fixed along the way: the key-data strip was not centred on wide
+  screens (`m-0` on a `.container`), the hero 3D view overlapped that strip on tablets (4:3 view
+  taller than its stage), single-column grids now use `minmax(0, 1fr)` (subpage heads, `split`,
+  `sec-head`, hangar), a flex figcaption with `<kbd>` keys, `g-5` rows wider than the container,
+  team-card links that did not wrap, and long one-word headings ("Entwicklung",
+  "Systemanforderungen.") on small phones.
 
 ## Roadmap
 
