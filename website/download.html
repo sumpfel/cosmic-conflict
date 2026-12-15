@@ -13,8 +13,8 @@
   <meta property="og:description" content="Cosmic Conflict herunterladen und bauen: Installation, Systemanforderungen und Changelog.">
   <meta property="og:image" content="img/shared/og-image.jpg">
 
-  <!-- Favicon: Platzhalter-Planet. Eigenes Icon: <link rel="icon" href="img/shared/favicon.png"> -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='17' fill='%23ebe7df'/%3E%3Cellipse cx='32' cy='32' rx='29' ry='8' fill='none' stroke='%23fa8c28' stroke-width='3' transform='rotate(-22 32 32)'/%3E%3C/svg%3E">
+  <!-- Favicon = Logo -->
+  <link rel="icon" href="img/shared/logo.svg" type="image/svg+xml">
 
   <!-- Alles kommt vom eigenen Server: keine Google Fonts, kein CDN (Datenschutz, läuft auch offline).
        Schriften Archivo + IBM Plex Mono liegen in fonts/ und werden in css/style.css eingebunden. -->
@@ -36,8 +36,8 @@
 <nav class="navbar navbar-expand-lg fixed-top cc-nav" aria-label="Hauptnavigation">
   <div class="container">
     <a class="navbar-brand" href="index.html">
-      <!-- Logo: img/shared/logo.png (quadratisch, mind. 128×128, transparent) -->
-      <span class="brand-mark bg-slot slot-nolabel" data-bg="img/shared/logo.png" aria-hidden="true"></span>
+      <!-- Logo: img/shared/logo.svg (Planet mit Ring, Farben wie unter :root in css/style.css) -->
+      <img class="brand-logo" src="img/shared/logo.svg" alt="" width="30" height="30">
       Cosmic Conflict
     </a>
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav"
@@ -264,15 +264,22 @@ cd cosmic-conflict</code></pre>
 </main>
 
 <!-- ================================================================
-     FOOTER
+     FOOTER – Vorlage, auf allen Seiten gleich (Änderungen in jede Datei übernehmen)
+     Noch offen: E-Mail-Adresse unter „Kontakt“, Impressum und Datenschutz (README.md)
      ================================================================ -->
 <footer class="cc-footer">
   <div class="container">
-    <div class="row g-4">
-      <div class="col-lg-5">
-        <p class="dim mb-0" style="max-width: 24em">Echtzeit-Strategie im All: Jeder startet auf seinem eigenen Planeten. Ein Schulprojekt, gebaut mit Rust und Bevy.</p>
+    <div class="row gx-4 gy-5">
+      <div class="col-lg-4">
+        <a class="footer-brand" href="index.html"><img src="img/shared/logo.svg" alt="" width="36" height="36">Cosmic Conflict</a>
+        <p class="dim mt-3 mb-4" style="max-width: 24em">Echtzeit-Strategie im All: Jeder startet auf seinem eigenen Planeten. Ein Schulprojekt, gebaut mit Rust und Bevy.</p>
+        <dl class="footer-facts">
+          <div><dt>Status</dt><dd>Alpha</dd></div>
+          <div><dt>Plattform</dt><dd>Windows · Linux</dd></div>
+          <div><dt>Lizenz</dt><dd>GPL-3.0</dd></div>
+        </dl>
       </div>
-      <div class="col-6 col-md-3 col-lg-2 offset-lg-1">
+      <div class="col-6 col-md-3 col-lg-2">
         <h2 class="footer-title">Spiel</h2>
         <ul class="footer-links">
           <li><a href="index.html">Start</a></li>
@@ -285,25 +292,28 @@ cd cosmic-conflict</code></pre>
         </ul>
       </div>
       <div class="col-6 col-md-3 col-lg-2">
-        <h2 class="footer-title">Leute</h2>
+        <h2 class="footer-title">Projekt</h2>
         <ul class="footer-links">
           <li><a href="community.html">Community</a></li>
           <li><a href="team.html">Team</a></li>
-          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Kontakt</a></li>
+          <li><a href="entwicklung.html#devlog">Devlog</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict">GitHub</a></li>
         </ul>
       </div>
-      <div class="col-6 col-md-3 col-lg-2">
-        <h2 class="footer-title">Kanäle</h2>
-        <ul class="footer-links">
-          <li><a href="https://github.com/sumpfel/cosmic-conflict">GitHub</a></li>
-          <li><a href="https://github.com/sumpfel/cosmic-conflict/issues">Issues</a></li>
-          <li><a href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md">Devlog</a></li>
-        </ul>
+      <div class="col-md-6 col-lg-4">
+        <h2 class="footer-title">Kontakt</h2>
+        <dl class="footer-contact">
+          <div><dt>Fehler &amp; Ideen</dt><dd><a href="https://github.com/sumpfel/cosmic-conflict/issues">GitHub Issues</a></dd></div>
+          <div><dt>Mitmachen</dt><dd><a href="community.html#mitmachen">Community</a></dd></div>
+          <!-- E-Mail eintragen: <dd><a href="mailto:ADRESSE">ADRESSE</a></dd> -->
+          <div><dt>E-Mail</dt><dd class="dim">folgt</dd></div>
+          <div><dt>Projekt</dt><dd>Schulprojekt SYP · 2026/27</dd></div>
+        </dl>
       </div>
     </div>
     <svg class="wordmark" viewBox="0 0 1000 96" aria-hidden="true" focusable="false"><text x="0" y="92" textLength="1000" lengthAdjust="spacingAndGlyphs">COSMIC CONFLICT</text></svg>
     <div class="footer-bottom">
-      <span>&copy; <span data-year>2026</span> Cosmic Conflict · Schulprojekt SYP · GPL-3.0</span>
+      <span>&copy; <span data-year>2026</span> Cosmic Conflict · Schulprojekt SYP · <span class="text-nowrap">GPL-3.0</span></span>
       <span>3D-Modelle aus dem Spiel, in Echtzeit gerendert</span>
       <span><a href="#">Impressum</a> · <a href="#">Datenschutz</a></span>
     </div>

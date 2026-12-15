@@ -45,6 +45,13 @@ website/
 Navigation und Footer stehen in **jeder** HTML-Datei. Wer dort etwas ändert, muss die Änderung
 in alle 9 Dateien übernehmen (Suchen & Ersetzen im Editor).
 
+- **Logo**: `img/shared/logo.svg` (Planet mit Ring) – in der Navigation, als Favicon und im Footer.
+- **Footer** ist die Vorlage für alle Seiten: Logo, Kurzbeschreibung, Eckdaten, Links (Spiel,
+  Projekt) und ein Kontakt-Block. Die E-Mail-Adresse steht dort noch als „folgt“ (Kommentar im
+  HTML zeigt, wo sie hinkommt).
+- **Startseite**: Hero mit Titel und 3D-Modell → Eckdaten → „00 Wegweiser“ (Kacheln zu Download,
+  Erklärung, Community, Team) → Planet, Arsenal, Features, Screenshots, Neuigkeiten → Abschluss.
+
 ## Gestaltung
 
 Technisches Datenblatt statt Hochglanz: Haarlinien, eckige Kanten, nummerierte Abschnitte,
@@ -56,6 +63,7 @@ Monospace für Daten und genau eine Signalfarbe (`--signal`, Orange = Spielerfar
 | Abbildung | `fig` (mit `figcaption`) | Bild mit Schnittmarken an den Ecken und Bildunterschrift |
 | Spalten | `cols` mit `style="--n: 4"` | nummerierte Spalten mit Trennlinien |
 | Zeilen-Liste | `rows` + `row-link` (`has-thumb` = mit Vorschaubild) | Themen, News, Kanäle, Events |
+| Wegweiser | `ways` (Liste mit Links: `label`, `h3`, `p`, `go`) | Kacheln zu Unterseiten (Startseite) |
 | Daten | `spec` (dl), `tbl` (Tabelle), `ticks` (Liste), `legend` (nummeriert) | |
 | Aufklappen | `qa` mit `<details>` | FAQ, Changelog |
 | Buttons | `btn btn-signal`, `btn btn-line`, Zusatz `arrow` | |
@@ -127,7 +135,8 @@ Ganz oben in `css/style.css` unter `:root` – z. B. `--signal` (Orange), `--ink
 
 ## Vor dem Veröffentlichen
 
-- Impressum und Datenschutz verlinken (noch `href="#"`); fertige Downloads auf der
+- Impressum und Datenschutz verlinken (noch `href="#"`); E-Mail-Adresse im Footer-Kontakt
+  eintragen (alle 9 Dateien); fertige Downloads auf der
   Download-Seite eintragen, sobald es Builds gibt; Discord / YouTube auf der Community-Seite
   verlinken, sobald es sie gibt; Team-Seite: Namen, Rollen, Fotos.
 - In Österreich braucht eine öffentliche Website ein Impressum (Offenlegung nach § 25 MedienG).

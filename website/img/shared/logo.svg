@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Cosmic Conflict</title>
+  <!-- Logo: Planet mit Ring. Farben = paper, signal und ink aus :root in css/style.css.
+       Der Ring läuft hinter dem Planeten (oben) und davor (unten); dort, wo er vorne
+       kreuzt, schneidet die Maske „gap“ eine schmale Lücke in den Planeten. -->
+  <defs>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="#fff"/>
+      <path d="M3 32 A29 8 0 0 0 61 32" transform="rotate(-22 32 32)" fill="none" stroke="#000" stroke-width="8"/>
+    </mask>
+    <mask id="night" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <circle cx="32" cy="32" r="17" fill="#fff"/>
+      <circle cx="26" cy="26" r="18" fill="#000"/>
+    </mask>
+  </defs>
+  <!-- Ring hinten -->
+  <path d="M3 32 A29 8 0 0 1 61 32" transform="rotate(-22 32 32)" fill="none" stroke="#fa8c28" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Planet mit Nachtseite unten rechts -->
+  <g mask="url(#gap)">
+    <circle cx="32" cy="32" r="17" fill="#ebe7df"/>
+    <circle cx="32" cy="32" r="17" fill="#0c0d0f" fill-opacity="0.42" mask="url(#night)"/>
+  </g>
+  <!-- Ring vorne -->
+  <path d="M3 32 A29 8 0 0 0 61 32" transform="rotate(-22 32 32)" fill="none" stroke="#fa8c28" stroke-width="3.2" stroke-linecap="round"/>
+</svg>
