@@ -24,7 +24,7 @@ use super::{BAD, GOOD, player_color32, res_color};
 use crate::audio::{Sfx, Sound};
 use crate::game::camera::OrbitCam;
 use crate::game::first_person::{FirstPerson, FlightMode, Mode as FpMode};
-use crate::game::input::{Drag, Placement, PlanetHover, SENSOR_COLORS, Selection, label_anchor, my_builders, sensor_ranges};
+use crate::game::input::{ControlGroups, Drag, Placement, PlanetHover, SENSOR_COLORS, Selection, idle_builders, label_anchor, my_builders, select_next_idle, sensor_ranges};
 use crate::game::world::ClientWorld;
 use crate::net::{ChatLine, ChatLog, HostedServer, MatchRes, Net, Notices};
 use crate::{AppState, Content, MenuScreen};
@@ -40,6 +40,10 @@ pub struct HudState {
     seen_chat: u64,
     started: bool,
     dev_selected: bool,
+    /// First person last frame: its Esc must not also open the menu.
+    was_in_body: bool,
+    /// A menu entry that ends the match, clicked once at this time: a second click confirms.
+    confirm: Option<(u8, f64)>,
 }
 
 /// Seconds a chat line stays visible while the chat is closed.
@@ -582,7 +586,7 @@ pub fn hud_ui(
     (mut net, mut hosted, mut chat): (ResMut<Net>, ResMut<HostedServer>, ResMut<ChatLog>),
     mres: Res<MatchRes>,
     mut notices: ResMut<Notices>,
-    mut selection: ResMut<Selection>,
+    (mut selection, mut groups): (ResMut<Selection>, ResMut<ControlGroups>),
     mut placement: ResMut<Placement>,
     drag: Res<Drag>,
     mut orbit: Option<ResMut<OrbitCam>>,
@@ -646,6 +650,25 @@ pub fn hud_ui(
     if !fp.in_body() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::R)) {
         hud.research_open = !hud.research_open;
     }
+    // Esc steps back one thing at a time: placement, research, menu, selection, then opens the
+    // menu (the settings window and first person handle their own Esc).
+    if !fp.in_body() && !hud.was_in_body && !settings_window.open && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if placement.kind.is_some() {
+            placement.kind = None;
+        } else if hud.research_open {
+            hud.research_open = false;
+        } else if hud.menu_open {
+            hud.menu_open = false;
+        } else if !selection.0.is_empty() {
+            selection.0.clear();
+        } else {
+            hud.menu_open = true;
+        }
+    }
+    hud.was_in_body = fp.in_body();
+    if !hud.menu_open {
+        hud.confirm = None;
+    }
 
     // --- Top bar: a readout of the economy, links on the right ------------------------------
     let screen_rect = ctx.content_rect();
@@ -670,6 +693,16 @@ pub fn hud_ui(
                 ui.spacing_mut().item_spacing.x = 0.0;
                 if theme::nav_item(ui, "Menu", None, hud.menu_open, BAR_H).clicked() {
                     hud.menu_open = !hud.menu_open;
+                }
+                let idle = idle_builders(&world, content).len();
+                if fp.mode == FpMode::Command
+                    && idle > 0
+                    && theme::nav_item(ui, &format!("{idle} idle"), Some("I"), false, BAR_H)
+                        .on_hover_text("Builders with nothing to do: click (or I) to jump to the next one")
+                        .clicked()
+                {
+                    select_next_idle(&world, content, &mut selection, orbit.as_deref_mut());
+                    sound.ui(Sfx::Select);
                 }
                 let done = world.my_techs().len();
                 if theme::nav_item(ui, &format!("Research {done}/{}", content.techs.len()), Some("R"), hud.research_open, BAR_H).clicked() {
@@ -754,6 +787,51 @@ pub fn hud_ui(
         });
     }
 
+    // --- Control groups: saved selections, 1–9 ----------------------------------------------
+    if fp.mode == FpMode::Command {
+        let now = time.elapsed_secs_f64();
+        for g in groups.groups.iter_mut() {
+            g.retain(|id| world.units.contains_key(id) || world.buildings.contains_key(id));
+        }
+        let has_mine = selection.0.iter().any(|id| world.owner_of(*id) == Some(world.me));
+        let any_group = groups.groups.iter().any(|g| !g.is_empty());
+        if any_group || has_mine {
+            egui::Area::new("groups".into()).anchor(Align2::LEFT_TOP, vec2(12.0, BAR_H + 10.0)).show(&ctx, |ui| {
+                panel_strip(ui, |ui| {
+                    if !any_group {
+                        ui.label(caps("Ctrl + 1–9 saves this selection as a group", 11.0).color(DIM));
+                        return;
+                    }
+                    let mut slots: Vec<usize> = Vec::new();
+                    let mut names: Vec<String> = Vec::new();
+                    for (i, g) in groups.groups.iter().enumerate().filter(|(_, g)| !g.is_empty()) {
+                        let kinds: Vec<&str> = g
+                            .iter()
+                            .map(|id| match world.units.get(id) {
+                                Some(u) => content.unit(u.snap.kind).name.as_str(),
+                                None => world.buildings.get(id).map_or("", |b| content.building(b.snap.kind).name.as_str()),
+                            })
+                            .collect();
+                        let name = if kinds.iter().all(|k| *k == kinds[0]) { kinds[0] } else { "mixed" };
+                        slots.push(i);
+                        names.push(format!("{} {name}", g.len()));
+                    }
+                    let keys: Vec<String> = slots.iter().map(|i| (i + 1).to_string()).collect();
+                    let items: Vec<(&str, &str, bool)> =
+                        slots.iter().enumerate().map(|(n, i)| (names[n].as_str(), keys[n].as_str(), groups.groups[*i] == selection.0)).collect();
+                    if let Some(n) = theme::mode_cells(ui, &items) {
+                        if groups.recall(slots[n], &world, &mut selection, now)
+                            && let (Some(id), Some(o)) = (selection.0.first().copied(), orbit.as_mut())
+                        {
+                            crate::game::input::focus_on(&world, o, id);
+                        }
+                        sound.ui(Sfx::Select);
+                    }
+                });
+            });
+        }
+    }
+
     // --- Selection panel -------------------------------------------------------------------
     let sel: Vec<_> = selection.0.clone();
     egui::Area::new("selection".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -12.0)).show(&ctx, |ui| {
@@ -773,6 +851,7 @@ pub fn hud_ui(
                 ui.label(label("Nothing selected"));
                 ui.add_space(4.0);
                 theme::keys(ui, &[("LMB", "select"), ("Drag", "box select"), ("2× LMB", "all of a kind"), ("RMB", "move · attack · help build")]);
+                theme::keys(ui, &[("Ctrl+1–9", "save group"), ("1–9", "select group, twice: fly there"), ("I", "next idle builder"), ("R", "research"), ("Esc", "menu")]);
                 theme::keys(
                     ui,
                     &[
@@ -1282,11 +1361,31 @@ pub fn hud_ui(
                     settings_window.open = true;
                     hud.menu_open = false;
                 }
-                if theme::row_link(ui, "03", "Surrender", "Give up the match and watch", w, true).clicked() {
-                    net.command(GameCommand::Surrender);
-                    hud.menu_open = false;
+                // Ending the match takes a second click within a few seconds.
+                let now = time.elapsed_secs_f64();
+                let confirm = hud.confirm;
+                let armed = |n: u8| confirm.is_some_and(|(c, t)| c == n && now - t < 4.0);
+                let (sub3, sub4) = (
+                    if armed(3) { "Click again to give up" } else { "Give up the match and watch" },
+                    if armed(4) { "Click again to leave" } else { "Counts as surrender; a host closes the server" },
+                );
+                let mut leave = false;
+                if theme::row_link(ui, "03", "Surrender", sub3, w, true).clicked() {
+                    if armed(3) {
+                        net.command(GameCommand::Surrender);
+                        hud.menu_open = false;
+                    } else {
+                        hud.confirm = Some((3, now));
+                    }
                 }
-                theme::row_link(ui, "04", "Leave match", "Counts as surrender; a host closes the server", w, true).clicked()
+                if theme::row_link(ui, "04", "Leave match", sub4, w, true).clicked() {
+                    if armed(4) {
+                        leave = true;
+                    } else {
+                        hud.confirm = Some((4, now));
+                    }
+                }
+                leave
             };
             if leave {
                 hud.menu_open = false;

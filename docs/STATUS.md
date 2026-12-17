@@ -385,6 +385,16 @@ Network sends are not timed. Client FPS with 8 players: not measured yet.
   crowded. Tests check the exact count for 1–8 players up to 40 planets, no overlaps.
 - Planet names past the 32 in the list repeat as "… II". Protocol v8, `CC_PLANETS` for autostart,
   arena `--planets`.
+- Setup: a **Fair** row under the planet slider lists the counts that split evenly (one click);
+  an uneven count turns the hint orange.
+- In-game UX (client only, `game/input.rs` + `ui/hud.rs`): **control groups** (Ctrl + 1–9 save,
+  1–9 select, twice flies there; strip top left with a hint until the first group), **idle
+  builders** ("N idle" in the top bar, I cycles and flies there; colony ships excluded),
+  **Esc** steps back (placement → research → menu → selection → opens the menu), **Surrender**
+  and **Leave match** need a second click within 4 s. Help keys in the empty selection panel,
+  README and website list them. Test: idle cycling and group recall.
+- Next UX ideas: hotkeys on build / train tiles, attack-move and rally points (need server
+  commands), clickable notices that jump to the event, a minimap.
 
 ## Roadmap
 

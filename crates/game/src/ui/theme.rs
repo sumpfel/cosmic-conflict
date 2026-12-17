@@ -532,9 +532,9 @@ pub fn cross(ui: &mut Ui, tip: &str) -> bool {
 
 /// One choice out of a few, as a row of joined cells (website `.modes`): the chosen one paper
 /// with ink text. Returns true when the value changed.
-pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, value: &mut T, all: &[T], name: fn(T) -> &'static str, enabled: bool) -> bool {
+pub fn segments<T: Copy + PartialEq, S: AsRef<str>>(ui: &mut Ui, value: &mut T, all: &[T], name: impl Fn(T) -> S, enabled: bool) -> bool {
     let size = 12.5;
-    let galleys: Vec<Arc<Galley>> = all.iter().map(|v| caps_galley(ui.painter(), name(*v), size)).collect();
+    let galleys: Vec<Arc<Galley>> = all.iter().map(|v| caps_galley(ui.painter(), name(*v).as_ref(), size)).collect();
     let cell = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max) + 26.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(cell * all.len() as f32, 30.0), Sense::hover());
     let mut changed = false;

@@ -35,6 +35,14 @@ pub struct UnitView {
     forward: Vec3,
 }
 
+#[cfg(test)]
+impl UnitView {
+    /// A unit standing still at the origin (tests).
+    pub fn for_test(snap: UnitSnap) -> Self {
+        UnitView { snap, entity: Entity::PLACEHOLDER, from: Vec3::ZERO, to: Vec3::ZERO, pos: Vec3::ZERO, up: Vec3::Y, forward: Vec3::Z }
+    }
+}
+
 pub struct BuildingView {
     pub snap: BuildingSnap,
     pub entity: Entity,

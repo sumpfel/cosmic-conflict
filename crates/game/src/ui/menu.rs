@@ -773,6 +773,13 @@ fn system_settings(ui: &mut egui::Ui, s: &mut HostSetup, seed_text: &mut String,
             changed = true;
         }
         ui.end_row();
+        // The counts that split evenly, one click each (alone in the system every count does).
+        if min_planets > 1 {
+            let fair: Vec<u8> = (1..=5u8).map(|k| k * min_planets).filter(|&n| n <= MatchSettings::MAX_PLANETS).collect();
+            grid_label(ui, "Fair").on_hover_text("Counts that split evenly: every player gets the same neighbourhood");
+            changed |= theme::segments(ui, &mut s.planets, &fair, |n| n.to_string(), enabled);
+            ui.end_row();
+        }
         grid_label(ui, "Resources").on_hover_text("How much every deposit holds");
         changed |= choice(ui, &mut s.abundance, &Abundance::ALL, Abundance::label, enabled);
         if enabled && theme::dice(ui, "Random resources") {
@@ -866,7 +873,8 @@ fn setup_screen(
                         ui.vertical(|ui| {
                             ui.add_space(16.0);
                             ui.label(strong(format!("{planets} planets"), 20.0));
-                            ui.label(RichText::new(planets_hint(planets, players)).color(PAPER));
+                            let (hint, fair) = planets_hint(planets, players);
+                            ui.label(RichText::new(hint).color(if fair { PAPER } else { WARN }));
                             ui.add_space(8.0);
                             ui.label(RichText::new("Rings mark the home worlds in their player's colour. Hover a planet for details.").small().color(DIM));
                         });
@@ -1388,20 +1396,23 @@ fn lobby_screen(
 }
 
 /// One line about the match about to start.
-/// "4 home worlds, 8 neutral (2 near each player)."
-fn planets_hint(planets: u8, players: usize) -> String {
+/// What the planet count means for each player (the map caption already counts homes and
+/// neutrals), and whether it splits evenly.
+fn planets_hint(planets: u8, players: usize) -> (String, bool) {
+    let players = players.max(1);
     let neutral = (planets as usize).saturating_sub(players);
-    let each = neutral / players.max(1);
-    let rest = neutral % players.max(1);
-    let mut text = format!("{players} home world{}, {neutral} neutral", if players == 1 { "" } else { "s" });
-    if players > 1 && neutral > 0 {
-        text += &format!(" ({each} near each player");
-        if rest > 0 {
-            text += &format!(", {rest} placed at random");
-        }
-        text += ")";
+    let (each, rest) = (neutral / players, neutral % players);
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    if neutral == 0 {
+        return ("Only the home worlds: nothing to expand to.".into(), true);
     }
-    text + "."
+    if players == 1 {
+        return (format!("{neutral} neutral planet{} around you.", s(neutral)), true);
+    }
+    if rest == 0 {
+        return (format!("{each} neutral planet{} near each player, the same for everyone.", s(each)), true);
+    }
+    (format!("{each} neutral near each player, {rest} at random. Not fair: pick a Fair count below."), false)
 }
 
 fn summary(ui: &mut egui::Ui, ls: &LobbyState) {
@@ -1416,7 +1427,8 @@ fn summary(ui: &mut egui::Ui, ls: &LobbyState) {
         text += &format!(", {open} open seat{}", if open == 1 { "" } else { "s" });
     }
     ui.label(RichText::new(text).color(PAPER));
-    ui.label(RichText::new(planets_hint(ls.settings.planets.max(ls.players.len() as u8), ls.players.len())).small().color(DIM));
+    let (hint, fair) = planets_hint(ls.settings.planets.max(ls.players.len() as u8), ls.players.len());
+    ui.label(RichText::new(hint).small().color(if fair { DIM } else { WARN }));
     if ls.players.len() < 2 {
         ui.label(RichText::new("Alone in the system: a sandbox without victory.").small().color(DIM));
     }

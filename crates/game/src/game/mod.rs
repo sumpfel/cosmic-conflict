@@ -23,6 +23,7 @@ impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((planet_render::PlanetRenderPlugin, sky::SkyPlugin))
             .init_resource::<input::Selection>()
+            .init_resource::<input::ControlGroups>()
             .init_resource::<input::Placement>()
             .init_resource::<input::Drag>()
             .init_resource::<input::Hover>()
