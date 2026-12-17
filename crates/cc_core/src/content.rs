@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::Res;
-use crate::item::{Amounts, ItemDef, ItemKind, milli};
+use crate::item::{Amounts, Inventory, ItemDef, ItemKind, milli};
 use crate::research::{Stat, TechDef, TechKind};
 
 pub type UnitKind = u16;
@@ -265,6 +265,10 @@ pub struct UnitDef {
     pub description: String,
     pub domain: Domain,
     pub cost: Cost,
+    /// A colonizer's starter cargo: taken from the planet it is trained on, in addition to
+    /// `cost`, and put into the storage of the building it founds.
+    #[serde(default)]
+    pub cargo: Cost,
     /// Training time in seconds.
     pub time: f32,
     pub pop: u32,
@@ -327,9 +331,34 @@ pub struct UnitDef {
 }
 
 impl UnitDef {
+    /// What training it takes from the planet's stock: `cost` plus the starter `cargo`.
+    pub fn price(&self) -> Amounts {
+        let mut all = self.cost.amounts.clone();
+        all.add_all(&self.cargo.amounts);
+        all
+    }
+
     /// Moved by its player's client (avatar or personal ship): takes no orders, not trained.
     pub fn piloted(&self) -> bool {
         self.avatar || self.personal_ship
+    }
+}
+
+/// A building that is a container: while finished it holds part of its planet's stock, and the
+/// avatar can put items in and take them out (`GameCommand::Deposit` / `Withdraw`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Storage {
+    /// Kilograms it holds (items weigh `mass` grams per unit).
+    pub capacity: f32,
+    /// Only items with one of these tags fit; empty = everything.
+    #[serde(default)]
+    pub filter: Vec<String>,
+}
+
+impl Storage {
+    /// A fresh, empty container of this size.
+    pub fn container(&self) -> Inventory {
+        Inventory { max_mass: Some((self.capacity * 1000.0) as u64), filter: self.filter.clone(), items: Amounts::default() }
     }
 }
 
@@ -369,6 +398,9 @@ pub struct BuildingDef {
     /// Runs research projects (`data/research.ron`).
     #[serde(default)]
     pub research: bool,
+    /// Holds items of its planet's stock (see [`Storage`]).
+    #[serde(default)]
+    pub storage: Option<Storage>,
     #[serde(default)]
     pub extracts: bool,
     #[serde(default)]
@@ -548,6 +580,7 @@ impl ContentDb {
         }
         for u in &mut units {
             u.cost.resolve(&u.id, &item_ids, &items)?;
+            u.cargo.resolve(&u.id, &item_ids, &items)?;
         }
         for b in &mut buildings {
             b.cost.resolve(&b.id, &item_ids, &items)?;
@@ -580,6 +613,9 @@ impl ContentDb {
             if u.colonizer && u.domain != Domain::Space {
                 return Err(format!("unit {}: colonizers must fly", u.id));
             }
+            if !u.cargo.is_zero() && !u.colonizer {
+                return Err(format!("unit {}: only a colonizer carries a starter cargo", u.id));
+            }
             if u.avatar && (u.domain != Domain::Ground || u.pop != 0 || u.colonizer || !u.builds.is_empty()) {
                 return Err(format!("unit {}: an avatar walks, needs no housing and builds nothing", u.id));
             }
@@ -600,6 +636,11 @@ impl ContentDb {
         for b in &buildings {
             if b.hp <= 0.0 || b.time <= 0.0 || b.radius <= 0.0 {
                 return Err(format!("building {}: hp, time and radius must be positive", b.id));
+            }
+            if let Some(st) = &b.storage
+                && (!st.capacity.is_finite() || st.capacity <= 0.0)
+            {
+                return Err(format!("building {}: storage needs a positive capacity", b.id));
             }
             if b.extracts && b.rate <= 0.0 {
                 return Err(format!("building {}: an extractor needs a rate", b.id));
@@ -640,6 +681,9 @@ impl ContentDb {
         }
         if !(0.0..=1.0).contains(&combat.min_damage) || !(0.0..=1.0).contains(&combat.splash_damage) {
             return Err("combat.ron: min_damage and splash_damage are fractions".into());
+        }
+        if buildings.iter().any(|b| b.start && b.storage.is_none()) {
+            return Err("the `start` building needs `storage`: the start stock goes into it".into());
         }
         if buildings.iter().filter(|b| b.start).count() != 1 {
             return Err("exactly one building needs `start: true`".into());

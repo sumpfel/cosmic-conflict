@@ -122,6 +122,13 @@ impl Amounts {
         self.0.is_empty()
     }
 
+    /// Adds everything in `other`.
+    pub fn add_all(&mut self, other: &Amounts) {
+        for (k, v) in other.iter() {
+            self.add(k, v);
+        }
+    }
+
     /// All units added up, whatever they are (a rough "how expensive").
     pub fn total_units(&self) -> f32 {
         self.0.iter().map(|e| e.1).sum::<u64>() as f32 / MILLI
@@ -174,6 +181,19 @@ impl Inventory {
 
     pub fn accepts(&self, item: &ItemDef) -> bool {
         self.filter.is_empty() || self.filter.iter().any(|t| item.tags.contains(t))
+    }
+
+    /// How many milli-units of `kind` could be put in right now: 0 when the filter refuses it.
+    pub fn free_for(&self, items: &[ItemDef], kind: ItemKind) -> u64 {
+        if self.accepts(&items[kind as usize]) { self.room_for(items, kind) } else { 0 }
+    }
+
+    /// Puts in as much of `amount` as filter and mass limit allow; returns how much went in.
+    /// (A container limited by mass takes fractions, so income is not lost to rounding.)
+    pub fn deposit(&mut self, items: &[ItemDef], kind: ItemKind, amount: u64) -> u64 {
+        let put = amount.min(self.free_for(items, kind));
+        self.items.add(kind, put);
+        put
     }
 
     /// Grams currently inside.
@@ -269,6 +289,22 @@ mod tests {
         // Exactly full is allowed.
         assert_eq!(transfer(&items, &mut a, &mut small, 0, 3000), Ok(()));
         assert_eq!(small.mass(&items), 3000);
+    }
+
+    #[test]
+    fn deposit_puts_in_what_fits_and_respects_the_filter() {
+        let items = items();
+        let mut small = Inventory { max_mass: Some(3000), ..Default::default() };
+        assert_eq!(small.deposit(&items, 0, 5000), 3000, "only what fits");
+        assert_eq!(small.deposit(&items, 0, 1), 0, "full");
+        let mut tank = Inventory { filter: vec!["liquid".into()], ..Default::default() };
+        assert_eq!(tank.free_for(&items, 0), 0);
+        assert_eq!(tank.deposit(&items, 0, 1000), 0, "ore is refused");
+        assert_eq!(tank.deposit(&items, 1, 1000), 1000);
+        // Fractions are fine in a container limited by mass.
+        let mut c = Inventory { max_mass: Some(1000), ..Default::default() };
+        assert_eq!(c.deposit(&items, 0, 400), 400);
+        assert_eq!(c.deposit(&items, 0, 900), 600);
     }
 
     /// `cargo test --release -p cc_core transfer_speed -- --ignored --nocapture`

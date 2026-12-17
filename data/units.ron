@@ -23,7 +23,7 @@
         radius: 0.8,
         sensors: (sight: 22.0),
         builds: [
-            "extractor", "habitat", "command_center",
+            "extractor", "habitat", "warehouse", "tank", "command_center",
             "factory", "shipyard", "robotics_bay",
             "research_lab",
             "turret", "laser_turret", "missile_battery", "bunker", "plasma_cannon", "shield_generator",
@@ -390,6 +390,7 @@
         description: "Flies to another planet and founds an outpost there.",
         domain: Space,
         cost: (metal: 300, crystal: 100, gas: 100),
+        cargo: (metal: 200, crystal: 50), // starter cargo for the new planet's first stock
         time: 40.0,
         pop: 2,
         hp: 200.0,

@@ -11,6 +11,7 @@
         mass: 1000,
         tags: ["solid"],
         resource: Some((color: (200, 200, 212))),
+        portable: Some((color: (170, 170, 184), size: (0.45, 0.3, 0.45))),
     ),
     (
         id: "crystal",
@@ -19,6 +20,7 @@
         mass: 1000,
         tags: ["solid"],
         resource: Some((color: (90, 225, 255))),
+        portable: Some((color: (90, 225, 255), size: (0.3, 0.4, 0.3))),
     ),
     (
         id: "gas",
@@ -27,6 +29,7 @@
         mass: 1000,
         tags: ["liquid"],
         resource: Some((color: (140, 255, 120))),
+        portable: Some((color: (140, 255, 120), size: (0.35, 0.5, 0.35))),
     ),
     (
         id: "stick",

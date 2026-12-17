@@ -50,36 +50,38 @@ pub fn resolve(config: BotConfig, seed: u64, player: PlayerId) -> BotConfig {
     BotConfig { style, ..config }
 }
 
-/// Resources the bot can still spend during this decision.
+/// Resources the bot can still spend during this decision. Every planet has its own stock, and
+/// a purchase is paid on the planet where it happens.
 pub(crate) struct Wallet {
-    /// Units per item.
-    cash: Vec<f32>,
-    held: Vec<f32>,
+    /// Units per item, per planet.
+    cash: Vec<Vec<f32>>,
+    held: Vec<Vec<f32>>,
     holds: u32,
 }
 
 impl Wallet {
-    fn new(cash: Vec<f32>) -> Wallet {
-        Wallet { held: vec![0.0; cash.len()], cash, holds: 0 }
+    fn new(cash: Vec<Vec<f32>>) -> Wallet {
+        Wallet { held: cash.iter().map(|c| vec![0.0; c.len()]).collect(), cash, holds: 0 }
     }
 
     /// Only the resources the purchase needs count: holding back gas must not block a drone.
-    pub(crate) fn can(&self, cost: &Amounts) -> bool {
-        cost.iter().all(|(k, _)| self.cash[k as usize] - self.held[k as usize] + 1e-3 >= cost.units(k))
+    pub(crate) fn can(&self, planet: u16, cost: &Amounts) -> bool {
+        let (cash, held) = (&self.cash[planet as usize], &self.held[planet as usize]);
+        cost.iter().all(|(k, _)| cash[k as usize] - held[k as usize] + 1e-3 >= cost.units(k))
     }
 
-    pub(crate) fn pay(&mut self, cost: &Amounts) {
+    pub(crate) fn pay(&mut self, planet: u16, cost: &Amounts) {
         for (k, _) in cost.iter() {
-            self.cash[k as usize] -= cost.units(k);
+            self.cash[planet as usize][k as usize] -= cost.units(k);
         }
     }
 
     /// Keeps these resources back for something more important (at most `max` holds).
-    pub(crate) fn hold(&mut self, cost: &Amounts, max: u32) {
+    pub(crate) fn hold(&mut self, planet: u16, cost: &Amounts, max: u32) {
         if self.holds < max {
             self.holds += 1;
             for (k, _) in cost.iter() {
-                self.held[k as usize] += cost.units(k);
+                self.held[planet as usize][k as usize] += cost.units(k);
             }
         }
     }
@@ -164,8 +166,9 @@ pub(crate) struct Base {
 /// One decision's view of the match.
 pub(crate) struct View {
     pub time: f32,
-    /// Units per item.
-    pub stock: Vec<f32>,
+    /// Units per item, per planet (index = planet).
+    pub stock: Vec<Vec<f32>>,
+    /// Units per second per item, all planets together.
     pub income: Vec<f32>,
     pub pop: u32,
     pub pop_cap: u32,
@@ -554,8 +557,14 @@ impl Bot {
 
         View {
             time,
-            stock: p.stock.dense(sim.content.items.len()),
-            income: p.income.dense(sim.content.items.len()),
+            stock: (0..sim.system.planets.len() as u16).map(|planet| sim.stock_at(self.id, planet).dense(sim.content.items.len())).collect(),
+            income: {
+                let mut all = Amounts::default();
+                for a in &p.income {
+                    all.add_all(a);
+                }
+                all.dense(sim.content.items.len())
+            },
             pop: p.pop,
             pop_cap: p.pop_cap,
             queued_pop,
@@ -632,12 +641,12 @@ impl Bot {
             self.config.difficulty,
             self.config.style,
             roles.join(","),
-            p.stock.units(0),
-            p.stock.units(1),
-            p.stock.units(2),
-            p.income.units(0),
-            p.income.units(1),
-            p.income.units(2),
+            v.stock.iter().map(|s| s[0]).sum::<f32>(),
+            v.stock.iter().map(|s| s[1]).sum::<f32>(),
+            v.stock.iter().map(|s| s[2]).sum::<f32>(),
+            v.income[0],
+            v.income[1],
+            v.income[2],
             p.pop,
             p.pop_cap,
             units,

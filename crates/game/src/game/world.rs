@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use cc_core::content::{ContentDb, Domain, Weapon};
 use cc_core::research::{Stats, TechKind};
 use cc_core::system::StarSystem;
-use cc_core::PlayerId;
+use cc_core::{Amounts, PlayerId};
 use cc_protocol::*;
 
 use super::effects::Effects;
@@ -117,6 +117,33 @@ impl ClientWorld {
 
     pub fn my_stats(&self) -> Option<&PlayerSnap> {
         self.stats.get(&self.me)
+    }
+
+    /// What I hold on a planet: the sum over my finished storage buildings there.
+    pub fn stock_at(&self, planet: u16) -> Amounts {
+        let mut total = Amounts::default();
+        for b in self.buildings.values().filter(|b| b.snap.owner == self.me && b.snap.planet == planet && b.snap.progress >= 1.0) {
+            total.add_all(&b.snap.items);
+        }
+        total
+    }
+
+    /// My resources per second on a planet.
+    pub fn income_at(&self, planet: u16) -> Amounts {
+        self.my_stats().and_then(|s| s.income.iter().find(|(p, _)| *p == planet)).map(|(_, a)| a.clone()).unwrap_or_default()
+    }
+
+    /// Grams my storage buildings on a planet hold, and grams they can hold in all.
+    pub fn storage_at(&self, content: &ContentDb, planet: u16) -> (u64, u64) {
+        let used = self.stock_at(planet).iter().map(|(k, v)| v * content.item(k).mass / cc_core::item::MILLI as u64).sum();
+        let cap = self
+            .buildings
+            .values()
+            .filter(|b| b.snap.owner == self.me && b.snap.planet == planet && b.snap.progress >= 1.0)
+            .filter_map(|b| content.building(b.snap.kind).storage.as_ref())
+            .map(|s| (s.capacity * 1000.0) as u64)
+            .sum();
+        (used, cap)
     }
 
     pub fn home_planet(&self) -> Option<u16> {

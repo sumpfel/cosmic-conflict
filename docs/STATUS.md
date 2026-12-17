@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-12-14 (session 3d: website; merged with session 4, the intro, the benchmark and the content foundation)._
+_Last updated: 2026-12-17 (stock per planet, storages, bag <-> storage; before: session 3d: website, session 4, the intro, the benchmark and the content foundation)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -355,6 +355,31 @@ _Last updated: 2026-12-14 (session 3d: website; merged with session 4, the intro
   `a_full_bag_takes_what_fits_and_leaves_the_rest`, protocol round trip.
 - Not play-tested yet. Open: every player's bag is in every snapshot (interest filtering = O3);
   per-planet stock and storages (SCRUM-70 rest); weapons = SCRUM-48 builds on `hand`.
+
+## Stock per planet, storages, bag <-> storage (2026-12-17, SCRUM-70 rest)
+
+- **No global stock any more.** A player's goods lie in its finished `storage` buildings
+  (`Building::items`, an `Inventory`); `Sim::stock_at(player, planet)` sums them. Command center
+  (4 t) and outpost (2.5 t) are storages, new **Warehouse** (12 t, solid goods, 150 metal) and
+  **Tank** (6 t, liquids, 120 metal + 30 crystal), drones build both. Models are placeholders
+  (`factory`, `habitat`) until real generators exist.
+- **Paying** (`Sim::pay` / `refund`) works on the planet where it happens: building site,
+  training building, research lab. Income and mining are added to the storages of the building's
+  planet; a full storage stops the extractor (no mined-away deposit without room).
+- **Colony ship** `cargo: (metal: 200, crystal: 50)` is taken at training on top of `cost`
+  (`UnitDef::price()`) and becomes the new outpost's first stock.
+- **Avatar <-> storage**: `Deposit` / `Withdraw { building, item, amount }`, server-checked
+  (own building, same planet, within radius + 5 m), as much as fits, via `transfer()`. Metal,
+  crystal and gas are now `portable` too (boxes), so they can be carried and thrown.
+- **Destroyed storage** drops half of its items as a pile next to the wreck (D3).
+- **Protocol 9**: `BuildingSnap::items`, `PlayerSnap::income` per planet, the player's `stock`
+  is gone (the client sums its storage buildings: `ClientWorld::stock_at`).
+- **Client**: the top bar shows the planet in view (name, its stock, income and a storage load);
+  training / research / build costs use the stock of the planet they happen on. In first person
+  Tab near an own storage opens the bag together with the storage (Take 1 / 10 / All, Store).
+- **Bots** pay per planet (`Wallet` per planet); the colony ship price includes its cargo.
+- Open: in-game feel check; interest filtering of storage contents (O3); real warehouse / tank
+  models; bots do not build warehouses yet (a full command center stops their mining).
 
 ## Performance baseline (2026-12-14, ticket O1, with random solar systems)
 

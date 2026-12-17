@@ -79,6 +79,9 @@ const REACH: f32 = 3.5;
 const AIM_RADIUS: f32 = 0.7;
 /// A thrown item lands this far in front of the feet (m).
 const THROW_DISTANCE: f32 = 1.6;
+/// How close to a storage building's edge its window opens (a bit less than the server's
+/// `STORE_RANGE`).
+const STORE_REACH: f32 = 4.0;
 /// How close to the ship E boards it (a bit less than the server's `BOARD_RANGE`).
 const BOARD_REACH: f32 = 7.0;
 
@@ -161,6 +164,8 @@ pub struct FirstPerson {
     pub bag_open: bool,
     /// The item pile the eyes are aimed at, close enough to pick up.
     aimed: Option<EntityId>,
+    /// An own storage building close enough to put items in and take them out.
+    near_store: Option<EntityId>,
     /// The avatar (kept while the server removes it, so it stays hidden).
     avatar: Option<EntityId>,
     planet: u16,
@@ -202,6 +207,10 @@ impl FirstPerson {
 
     pub fn aimed(&self) -> Option<EntityId> {
         self.aimed
+    }
+
+    pub fn near_store(&self) -> Option<EntityId> {
+        self.near_store
     }
 
     /// Where a thrown item lands: a little in front of the feet (unit direction from the
@@ -348,6 +357,7 @@ fn leave(fp: &mut FirstPerson, orbit: Option<&mut OrbitCam>, world: &ClientWorld
     fp.climbing = false;
     fp.bag_open = false;
     fp.aimed = None;
+    fp.near_store = None;
     fp.near_ship = false;
     fp.flight = None;
     fp.blend = None;
@@ -677,6 +687,19 @@ pub fn first_person(
         fp.mode = Mode::Boarding { waited: 0.0 };
         return;
     }
+
+    // The nearest storage building of mine within reach (Tab opens the bag together with it).
+    fp.near_store = world
+        .buildings
+        .values()
+        .filter(|b| b.snap.owner == world.me && b.snap.planet == fp.planet && b.snap.progress >= 1.0)
+        .filter_map(|b| {
+            let r = content.building(b.snap.kind).storage.as_ref().map(|_| content.building(b.snap.kind).radius)?;
+            let d = b.pos.distance(feet_pos);
+            (d <= r + STORE_REACH).then_some((d - r, b.snap.id))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, id)| id);
 
     // --- Look ----------------------------------------------------------------------------------
     if tapped(KeyCode::Tab) || tapped(KeyCode::KeyI) {

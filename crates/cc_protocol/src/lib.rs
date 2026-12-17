@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 pub const DEFAULT_PORT: u16 = 47900;
 /// UDP port on which servers answer LAN discovery queries ([`discovery`]).
 pub const DISCOVERY_PORT: u16 = 47901;
@@ -131,6 +131,12 @@ pub enum GameCommand {
     Drop { item: ItemKind, amount: u64, dir: [f32; 3] },
     /// First person: holds an item from the bag in the hand (`None` = empty hand).
     Hold { item: Option<ItemKind> },
+    /// First person: puts `amount` milli-units from the bag into a storage building of the
+    /// player (the avatar must stand next to it). As much as fits goes in.
+    Deposit { building: EntityId, item: ItemKind, amount: u64 },
+    /// First person: takes `amount` milli-units from a storage building into the bag (as much
+    /// as fits).
+    Withdraw { building: EntityId, item: ItemKind, amount: u64 },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -184,14 +190,16 @@ pub struct BuildingSnap {
     pub research: Vec<TechKind>,
     /// Progress of the running research project 0..1.
     pub research_progress: f32,
+    /// Storage buildings: what is in them (empty for every other building). The stock of a
+    /// planet is the sum over the finished storage buildings the player has there.
+    pub items: Amounts,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlayerSnap {
     pub id: PlayerId,
-    pub stock: Amounts,
-    /// Resources per second right now.
-    pub income: Amounts,
+    /// Resources per second right now, per planet (only planets with income).
+    pub income: Vec<(u16, Amounts)>,
     pub pop: u32,
     pub pop_cap: u32,
     pub defeated: bool,

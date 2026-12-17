@@ -602,7 +602,9 @@ pub fn hud_ui(
     let ctx = contexts.ctx_mut()?.clone();
     let Some(world) = world else { return Ok(()) };
     let content: &ContentDb = &content.0;
-    let stock = &world.my_stats().map(|s| s.stock.clone()).unwrap_or_default();
+    // Every planet has its own stock: the top bar and the build menu show the planet in view.
+    let view_planet = orbit.as_ref().and_then(|o| o.focus).or(world.home_planet()).unwrap_or(0);
+    let stock = &world.stock_at(view_planet);
 
     // Sounds for new notices.
     if notices.0.len() != hud.seen_notices {
@@ -666,10 +668,17 @@ pub fn hud_ui(
             theme::brand_mark(ui.painter(), r.center(), 8.0);
             ui.painter().vline(r.right() - 0.5, r.top() + 11.0..=r.bottom() - 11.0, Stroke::new(1.0, LINE));
             if let Some(s) = world.my_stats() {
-                for (k, item, color) in content.resources() {
-                    let rate = format!("+{:.1}/s", s.income.units(k));
-                    stock_cell(ui, &item.name, Some(item_color(color)), &format!("{:.0}", s.stock.units(k)), PAPER, Some(&rate));
+                if let Some(p) = world.system.planet(view_planet) {
+                    stock_cell(ui, "Planet", None, &p.name, PAPER, None);
                 }
+                let income = world.income_at(view_planet);
+                for (k, item, color) in content.resources() {
+                    let rate = format!("+{:.1}/s", income.units(k));
+                    stock_cell(ui, &item.name, Some(item_color(color)), &format!("{:.0}", stock.units(k)), PAPER, Some(&rate));
+                }
+                let (used, cap) = world.storage_at(content, view_planet);
+                let full = cap > 0 && used as f32 > cap as f32 * 0.9;
+                stock_cell(ui, "Storage", None, &format!("{:.1} / {:.1} t", used as f32 / 1e6, cap as f32 / 1e6), if full { BAD } else { PAPER }, None);
                 let pc = if s.pop >= s.pop_cap { BAD } else { PAPER };
                 stock_cell(ui, "Population", None, &format!("{} / {}", s.pop, s.pop_cap), pc, None);
             }
@@ -844,6 +853,8 @@ pub fn hud_ui(
                     });
                 }
                 if mine && b.snap.progress >= 1.0 {
+                    // Training and research are paid from the stock of this building's planet.
+                    let stock = &world.stock_at(b.snap.planet);
                     let trains = &content.building_trains[b.snap.kind as usize];
                     if !trains.is_empty() {
                         group_label(ui, "Train");
@@ -1036,6 +1047,9 @@ pub fn hud_ui(
             // Build menu of the selected builders.
             let builders = my_builders(&world, content, &selection, None);
             if !builders.is_empty() {
+                // Built on the planet the builders stand on, paid from its stock.
+                let builder_planet = world.units[&builders[0]].snap.planet;
+                let stock = &if builder_planet == NO_PLANET { stock.clone() } else { world.stock_at(builder_planet) };
                 let mut kinds: Vec<u16> = Vec::new();
                 for id in &builders {
                     for k in &content.unit_builds[world.units[id].snap.kind as usize] {
@@ -1124,7 +1138,8 @@ pub fn hud_ui(
                 });
                 ui.add_space(4.0);
                 egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                    clicked = research_tree(ui, &tree, &world, content, stock, selected_lab);
+                    let lab_stock = selected_lab.and_then(|id| world.buildings.get(&id)).map(|b| world.stock_at(b.snap.planet)).unwrap_or_else(|| stock.clone());
+                    clicked = research_tree(ui, &tree, &world, content, &lab_stock, selected_lab);
                 });
             });
         if let Some((lab, tech, can_pay)) = clicked {
@@ -1170,6 +1185,14 @@ pub fn hud_ui(
                         ui.label(strong(format!("Pick up {}", names.join(", ")), 15.0).color(SIGNAL));
                     });
                 }
+                if !fp.bag_open
+                    && let Some(b) = fp.near_store().and_then(|id| world.buildings.get(&id))
+                {
+                    ui.horizontal(|ui| {
+                        theme::key(ui, "Tab");
+                        ui.label(strong(format!("Open the {}", content.building(b.snap.kind).name), 15.0).color(SIGNAL));
+                    });
+                }
                 if let Some(item) = world.my_stats().and_then(|s| s.hand) {
                     ui.horizontal(|ui| {
                         theme::key(ui, "Right click");
@@ -1211,6 +1234,7 @@ pub fn hud_ui(
                     ui.add_space(6.0);
                     ui.label(RichText::new("Empty. Click items on the ground to pick them up.").color(DIM));
                 }
+                let store = fp.near_store().and_then(|id| world.buildings.get(&id));
                 for (kind, amount) in bag.0.items.iter() {
                     let held = bag.1 == Some(kind);
                     ui.horizontal(|ui| {
@@ -1224,6 +1248,11 @@ pub fn hud_ui(
                             } else if theme::small_button(ui, "Hold", PAPER).clicked() {
                                 net.command(GameCommand::Hold { item: Some(kind) });
                             }
+                            if let Some(b) = store
+                                && theme::small_button(ui, "Store", PAPER).on_hover_text("Put all of it into the storage").clicked()
+                            {
+                                net.command(GameCommand::Deposit { building: b.snap.id, item: kind, amount });
+                            }
                         });
                     });
                 }
@@ -1231,6 +1260,32 @@ pub fn hud_ui(
                     ui.add_space(6.0);
                     if theme::small_button(ui, "Empty hand", DIM).clicked() {
                         net.command(GameCommand::Hold { item: None });
+                    }
+                }
+                // The storage building next to me: what is in it, and buttons to move things.
+                if let Some(b) = store {
+                    let def = content.building(b.snap.kind);
+                    let cap = def.storage.as_ref().map_or(0.0, |s| s.capacity * 1000.0);
+                    let inside: f32 = b.snap.items.iter().map(|(k, v)| (v * content.item(k).mass / cc_core::item::MILLI as u64) as f32).sum();
+                    ui.add_space(10.0);
+                    theme::hairline(ui);
+                    group_label(ui, &def.name);
+                    theme::stat_bar(ui, "Stored", if cap > 0.0 { (inside / cap).clamp(0.0, 1.0) } else { 0.0 }, SIGNAL, format!("{:.1} / {:.1} t", inside / 1e6, cap / 1e6), 220.0);
+                    if b.snap.items.is_empty() {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Empty. Put things in from your bag.").color(DIM));
+                    }
+                    for (kind, amount) in b.snap.items.iter() {
+                        ui.horizontal(|ui| {
+                            ui.label(strong(item_label(content, kind, amount), 15.0).color(PAPER));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                for (label, take) in [("All", amount), ("10", 10 * cc_core::item::MILLI as u64), ("1", cc_core::item::MILLI as u64)] {
+                                    if theme::small_button(ui, label, PAPER).on_hover_text("Take into the bag").clicked() {
+                                        net.command(GameCommand::Withdraw { building: b.snap.id, item: kind, amount: take });
+                                    }
+                                }
+                            });
+                        });
                     }
                 }
                 ui.add_space(4.0);

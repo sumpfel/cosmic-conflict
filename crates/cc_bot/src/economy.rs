@@ -2,6 +2,7 @@
 
 use cc_core::content::{BuildingKind, Domain, UnitKind};
 use cc_core::research::{self, TechKind};
+use cc_core::item::MILLI;
 use cc_core::{Res, Vec3, geo};
 use cc_protocol::{EntityId, GameCommand};
 use cc_sim::{Order, POP_LIMIT, Sim};
@@ -23,6 +24,7 @@ impl Bot {
             self.train_army(sim, v, &mut w);
         }
         self.housing(sim, v, &mut w);
+        self.storage(sim, v, &mut w);
         self.train_builders(sim, v, &mut w);
         self.extractors(sim, v, &mut w);
         self.construct(sim, v, &mut w);
@@ -76,19 +78,76 @@ impl Bot {
             return;
         }
         let cost = sim.content.building(habitat).cost.amounts.clone();
-        if !w.can(&cost) {
-            w.hold(&cost, 3);
-            return;
-        }
         let bases: Vec<(u16, Vec3)> = v.bases.iter().map(|b| (b.planet, b.dir)).collect();
+        let mut held = false;
         for (planet, dir) in bases {
+            if !w.can(planet, &cost) {
+                if !held {
+                    w.hold(planet, &cost, 3);
+                    held = true;
+                }
+                continue;
+            }
             let Some(drone) = self.nearest_idle(sim, v, planet, dir) else { continue };
             if let Some(site) = self.find_site(sim, habitat, planet, dir, 16.0, 70.0, &[]) {
                 self.cmd(sim, GameCommand::Build { builders: vec![drone], kind: habitat, planet, dir: site.to_array() });
                 v.mark_busy(drone);
-                w.pay(&cost);
+                w.pay(planet, &cost);
                 return;
             }
+        }
+    }
+
+    /// A planet whose storage is nearly full gets a warehouse or tank for what piles up: a full
+    /// storage stops the extractors, and one item can crowd out all the others.
+    fn storage(&mut self, sim: &mut Sim, v: &mut View, w: &mut Wallet) {
+        let content = sim.content.clone();
+        let bases: Vec<(u16, Vec3)> = v.bases.iter().map(|b| (b.planet, b.dir)).collect();
+        for (planet, dir) in bases {
+            let has_store = |b: &crate::MyBuilding| b.planet == planet && content.building(b.kind).storage.is_some();
+            if v.buildings.iter().any(|b| has_store(b) && !b.finished) {
+                continue;
+            }
+            let cap: u64 =
+                v.buildings.iter().filter(|b| has_store(b) && b.finished).filter_map(|b| content.building(b.kind).storage.as_ref()).map(|s| (s.capacity * 1000.0) as u64).sum();
+            let stock = sim.stock_at(self.id, planet);
+            let mass = |k: cc_core::ItemKind, a: u64| a * content.item(k).mass / MILLI as u64;
+            let used: u64 = stock.iter().map(|(k, a)| mass(k, a)).sum();
+            if cap == 0 || used * 100 < cap * 75 {
+                continue;
+            }
+            // What piles up most decides which storage helps: the cheapest one that takes it.
+            let Some((item, _)) = stock.iter().max_by_key(|(k, a)| mass(*k, *a)) else { continue };
+            let kind = content
+                .buildings
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| !d.core && !d.obsolete && d.storage.as_ref().is_some_and(|s| s.filter.is_empty() || s.filter.iter().any(|t| content.item(item).tags.contains(t))))
+                .filter(|(k, _)| sim.missing_requirement(self.id, *k as BuildingKind).is_none() && sim.missing_building_tech(self.id, *k as BuildingKind).is_none())
+                .min_by(|a, b| a.1.cost.amounts.total_units().total_cmp(&b.1.cost.amounts.total_units()))
+                .map(|(k, _)| k as BuildingKind);
+            let Some(kind) = kind else { continue };
+            let cost = content.building(kind).cost.amounts.clone();
+            if !w.can(planet, &cost) {
+                continue;
+            }
+            let Some(drone) = self.nearest_idle(sim, v, planet, dir) else { continue };
+            let Some(site) = self.find_site(sim, kind, planet, dir, 16.0, 70.0, &[]) else { continue };
+            self.cmd(sim, GameCommand::Build { builders: vec![drone], kind, planet, dir: site.to_array() });
+            v.mark_busy(drone);
+            w.pay(planet, &cost);
+            v.buildings.push(crate::MyBuilding {
+                id: 0,
+                kind,
+                planet,
+                dir: site,
+                pos: sim.system.planets[planet as usize].ground(site),
+                finished: false,
+                queue: Vec::new(),
+                research: 0,
+                vs_ground: 0.0,
+                vs_space: 0.0,
+            });
         }
     }
 
@@ -116,7 +175,7 @@ impl Bot {
 
     fn train_builders(&mut self, sim: &mut Sim, v: &mut View, w: &mut Wallet) {
         let Some(drone) = self.k.builder else { return };
-        let cost = sim.content.unit(drone).cost.amounts.clone();
+        let cost = sim.content.unit(drone).price();
         let pop = sim.content.unit(drone).pop;
         let bases: Vec<(u16, Role)> = v.bases.iter().map(|b| (b.planet, b.role)).collect();
         for (planet, role) in bases {
@@ -145,15 +204,15 @@ impl Bot {
                 .min_by_key(|b| b.queue.len())
                 .map(|b| b.id);
             let Some(trainer) = trainer else { continue };
-            if w.can(&cost) {
+            if w.can(planet, &cost) {
                 self.cmd(sim, GameCommand::Train { building: trainer, kind: drone });
-                w.pay(&cost);
+                w.pay(planet, &cost);
                 v.queued_pop += pop;
                 if let Some(b) = v.buildings.iter_mut().find(|b| b.id == trainer) {
                     b.queue.push(drone);
                 }
             } else {
-                w.hold(&cost, 3);
+                w.hold(planet, &cost, 3);
             }
         }
     }
@@ -173,8 +232,8 @@ impl Bot {
                 if drones.is_empty() {
                     break;
                 }
-                if !w.can(&cost) {
-                    return;
+                if !w.can(planet, &cost) {
+                    break;
                 }
                 let p = &sim.system.planets[planet as usize];
                 // Best deposit: wanted resource, close to an idle drone.
@@ -199,7 +258,7 @@ impl Bot {
                 }
                 self.cmd(sim, GameCommand::Build { builders: vec![drone], kind: extractor, planet, dir: dir.to_array() });
                 v.mark_busy(drone);
-                w.pay(&cost);
+                w.pay(planet, &cost);
                 slots -= 1;
             }
         }
@@ -254,9 +313,9 @@ impl Bot {
                     continue;
                 }
                 let Some(drone) = self.nearest_idle(sim, v, planet, center) else { continue };
-                if !w.can(&cost) {
+                if !w.can(planet, &cost) {
                     if holds < 1 {
-                        w.hold(&cost, 4);
+                        w.hold(planet, &cost, 4);
                         holds += 1;
                     }
                     continue;
@@ -271,7 +330,7 @@ impl Bot {
                 let Some(site) = self.find_site(sim, kind, planet, center, min, max, &spread) else { continue };
                 self.cmd(sim, GameCommand::Build { builders: vec![drone], kind, planet, dir: site.to_array() });
                 v.mark_busy(drone);
-                w.pay(&cost);
+                w.pay(planet, &cost);
                 v.buildings.push(crate::MyBuilding {
                     id: 0,
                     kind,
@@ -377,15 +436,16 @@ impl Bot {
             .iter()
             .filter(|b| b.finished && b.queue.len() < 2 && sim.content.building_trains[b.kind as usize].contains(&ship))
             .min_by_key(|b| b.queue.len())
-            .map(|b| b.id);
-        let Some(yard) = yard else { return };
-        let cost = sim.content.unit(ship).cost.amounts.clone();
-        if w.can(&cost) {
+            .map(|b| (b.id, b.planet));
+        let Some((yard, planet)) = yard else { return };
+        // The starter cargo is part of the price.
+        let cost = sim.content.unit(ship).price();
+        if w.can(planet, &cost) {
             self.cmd(sim, GameCommand::Train { building: yard, kind: ship });
-            w.pay(&cost);
+            w.pay(planet, &cost);
             v.queued_pop += sim.content.unit(ship).pop;
         } else {
-            w.hold(&cost, 4);
+            w.hold(planet, &cost, 4);
         }
     }
 
@@ -478,8 +538,8 @@ impl Bot {
     }
 
     fn research(&mut self, sim: &mut Sim, v: &mut View, w: &mut Wallet) {
-        let mut labs: Vec<(EntityId, usize)> =
-            v.buildings.iter().filter(|b| b.finished && sim.content.building(b.kind).research).map(|b| (b.id, b.research)).collect();
+        let mut labs: Vec<(EntityId, usize, u16)> =
+            v.buildings.iter().filter(|b| b.finished && sim.content.building(b.kind).research).map(|b| (b.id, b.research, b.planet)).collect();
         if labs.is_empty() {
             return;
         }
@@ -487,7 +547,7 @@ impl Bot {
         let depth = if self.prof.queue >= 2 { 2 } else { 1 };
         let mut queued: Vec<TechKind> = sim.buildings.values().filter(|b| b.owner == self.id).flat_map(|b| b.research.iter().copied()).collect();
         let order = self.research_order(sim, v);
-        for (lab, len) in labs {
+        for (lab, len, planet) in labs {
             if len >= depth {
                 continue;
             }
@@ -500,12 +560,12 @@ impl Bot {
                 return;
             };
             let cost = sim.content.tech(tech).cost.amounts.clone();
-            if w.can(&cost) {
+            if w.can(planet, &cost) {
                 self.cmd(sim, GameCommand::Research { building: lab, tech });
-                w.pay(&cost);
+                w.pay(planet, &cost);
                 queued.push(tech);
             } else if len == 0 && v.time > 100.0 {
-                w.hold(&cost, 4);
+                w.hold(planet, &cost, 4);
             }
         }
     }
@@ -649,16 +709,16 @@ impl Bot {
                 .collect();
             ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
             for (kind, _) in ranked {
-                let (pop, cost) = (sim.content.unit(kind).pop, sim.content.unit(kind).cost.amounts.clone());
+                let (pop, cost) = (sim.content.unit(kind).pop, sim.content.unit(kind).price());
                 // Keep a little housing free for drones and colony ships.
                 if Self::pop_room(v) < pop as i64 + 4 || army + pop > self.prof.army_cap {
                     continue;
                 }
-                if !w.can(&cost) {
+                if !w.can(planet, &cost) {
                     continue;
                 }
                 self.cmd(sim, GameCommand::Train { building: bid, kind });
-                w.pay(&cost);
+                w.pay(planet, &cost);
                 v.queued_pop += pop;
                 army += pop;
                 if let Some(b) = v.buildings.iter_mut().find(|b| b.id == bid) {
@@ -672,7 +732,8 @@ impl Bot {
 
 /// How rich the bot is: 0 normally, up to 4 when resources pile up.
 pub(crate) fn wealth(v: &View) -> u32 {
-    let w = (v.stock[0] / 2000.0).min(v.stock[1] / 1200.0).min(v.stock[2] / 800.0 + 1.0);
+    // Every planet has its own stock; the richest one counts.
+    let w = v.stock.iter().map(|s| (s[0] / 2000.0).min(s[1] / 1200.0).min(s[2] / 800.0 + 1.0)).fold(0.0f32, f32::max);
     (w.max(0.0) as u32).min(4)
 }
 

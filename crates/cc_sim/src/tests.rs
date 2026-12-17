@@ -28,6 +28,16 @@ fn home(sim: &Sim, slot: u8) -> (u16, Vec3) {
     (p.id, p.start_dir)
 }
 
+/// What a player holds on its home planet.
+fn stock(sim: &Sim, player: PlayerId) -> Amounts {
+    sim.stock_at(player, home(sim, player).0)
+}
+
+/// The command center of a player (the first building it has).
+fn core_of(sim: &Sim, player: PlayerId) -> EntityId {
+    sim.buildings.values().find(|b| b.owner == player).unwrap().id
+}
+
 #[test]
 fn start_state() {
     let sim = new_sim(2);
@@ -60,14 +70,14 @@ fn extractor_on_a_far_deposit_mines() {
     // A deposit on the other half of the globe: the whole planet is usable.
     let dep = sim.system.deposits.iter().find(|d| d.planet == planet && d.dir.dot(start) < -0.3).unwrap().clone();
     let ext = sim.content.building_kind("extractor").unwrap();
-    let before = sim.player(0).unwrap().stock.units(dep.kind.item());
+    let before = stock(&sim, 0).units(dep.kind.item());
     sim.command(0, GameCommand::Build { builders: drones(&sim, 0), kind: ext, planet, dir: dep.dir.to_array() });
     assert!(sim.buildings.values().any(|b| b.kind == ext && b.deposit == Some(dep.id)));
     run(&mut sim, 90.0);
     let b = sim.buildings.values().find(|b| b.kind == ext).unwrap();
     assert!(b.finished(), "progress {}", b.progress);
     assert!(sim.deposits[dep.id as usize] < dep.amount);
-    let after = sim.player(0).unwrap().stock.units(dep.kind.item());
+    let after = stock(&sim, 0).units(dep.kind.item());
     assert!(after > before - 75.0, "{before} -> {after}");
 }
 
@@ -122,6 +132,12 @@ fn colony_ship_founds_an_outpost() {
     let b = sim.buildings.values().find(|b| b.kind == outpost).expect("outpost founded");
     assert_eq!(b.planet, neutral.id);
     assert!(b.finished());
+    // The ship's starter cargo is the new planet's first stock (plus a little income).
+    let cargo = &sim.content.unit(ship_kind).cargo.amounts;
+    assert!(!cargo.is_empty());
+    let stock = sim.stock_at(0, neutral.id);
+    assert!(stock.get(0) >= cargo.get(0) && stock.get(1) >= cargo.get(1), "{stock:?}");
+    assert!(sim.stock_at(1, neutral.id).is_empty(), "the other player has nothing there");
 }
 
 #[test]
@@ -214,10 +230,10 @@ fn research_unlocks_units_and_buildings() {
     // Locked before the research.
     sim.command(0, GameCommand::Build { builders: drones(&sim, 0), kind: bay, planet, dir: site.to_array() });
     assert!(!sim.buildings.values().any(|b| b.kind == bay));
-    let before = sim.player(0).unwrap().stock.clone();
+    let before = stock(&sim, 0).clone();
     sim.command(0, GameCommand::Research { building: lab, tech: robotics });
     assert_eq!(sim.buildings[&lab].research, vec![robotics]);
-    assert!(sim.player(0).unwrap().stock.get(0) < before.get(0), "paid");
+    assert!(stock(&sim, 0).get(0) < before.get(0), "paid");
     sim.command(0, GameCommand::Research { building: lab, tech: robotics });
     assert_eq!(sim.buildings[&lab].research.len(), 1, "no double research");
     let t = sim.content.tech(robotics).time;
@@ -243,10 +259,10 @@ fn research_prerequisites_queue_and_refund() {
     assert!(sim.buildings[&other].research.is_empty());
     sim.command(0, GameCommand::Research { building: lab, tech: du });
     assert_eq!(sim.buildings[&lab].research, vec![ballistics, du]);
-    let stock = sim.player(0).unwrap().stock.clone();
+    let held = stock(&sim, 0);
     sim.command(0, GameCommand::CancelResearch { building: lab });
-    let refunded = sim.player(0).unwrap().stock.clone();
-    assert_eq!(refunded.get(0), stock.get(0) + sim.content.tech(du).cost.amounts.get(0));
+    let refunded = stock(&sim, 0).clone();
+    assert_eq!(refunded.get(0), held.get(0) + sim.content.tech(du).cost.amounts.get(0));
     let t = sim.content.tech(ballistics).time;
     run(&mut sim, t + 1.0);
     assert!(sim.has_tech(0, ballistics) && !sim.has_tech(0, du));
@@ -617,4 +633,144 @@ fn a_habitat_on_a_gas_giant_houses_fewer_than_at_home() {
     sim.update_population();
     // 10 at home (Terran), 10 × 0.3 = 3 on the gas giant.
     assert_eq!(sim.player(0).unwrap().pop_cap, cap + 10 + 3);
+}
+
+#[test]
+fn the_start_stock_lives_in_the_command_center_of_its_planet() {
+    let sim = new_sim(2);
+    let (planet, _) = home(&sim, 0);
+    assert_eq!(sim.buildings[&core_of(&sim, 0)].items.items.units(0), 2000.0, "High start: 2000 metal");
+    assert_eq!(stock(&sim, 0).units(0), 2000.0);
+    let other = sim.system.planets.iter().find(|p| p.id != planet).unwrap().id;
+    assert!(sim.stock_at(0, other).is_empty(), "nothing on another planet");
+    assert!(sim.stock_at(1, planet).is_empty(), "and nothing of the enemy on mine");
+}
+
+#[test]
+fn costs_are_paid_from_the_planet_where_they_are_spent() {
+    let mut sim = new_sim(1);
+    let (planet, _) = home(&sim, 0);
+    let other = sim.system.planets.iter().find(|p| p.id != planet).unwrap().id;
+    let cost = sim.content.unit(sim.content.unit_kind("drone").unwrap()).price();
+    assert!(!sim.pay(0, other, cost.clone()), "no stock on that planet");
+    assert!(sim.take_notices().iter().any(|(p, t)| *p == 0 && t.contains("Not enough")));
+    let before = stock(&sim, 0);
+    assert!(sim.pay(0, planet, cost.clone()));
+    assert_eq!(stock(&sim, 0).get(0), before.get(0) - cost.get(0));
+    // A refund goes back to the same planet, never to another.
+    sim.refund(0, planet, cost.clone(), 1.0);
+    assert_eq!(stock(&sim, 0).get(0), before.get(0));
+    assert!(sim.stock_at(0, other).is_empty());
+}
+
+#[test]
+fn storage_is_limited_and_a_warehouse_adds_room() {
+    let mut sim = new_sim(1);
+    let content = sim.content.clone();
+    let (metal, gas) = (0, 2);
+    let cc = core_of(&sim, 0);
+    let cap = sim.buildings[&cc].items.max_mass.unwrap();
+    // Fill the command center with metal: it stops at the capacity.
+    let b = sim.buildings.get_mut(&cc).unwrap();
+    let put = b.items.deposit(&content.items, metal, 100_000 * MILLI as u64);
+    assert!(put < 100_000 * MILLI as u64);
+    assert_eq!(b.items.mass(&content.items), cap);
+    // A full storage takes no more income, so nothing is made out of thin air.
+    let full = stock(&sim, 0).get(metal);
+    run(&mut sim, 5.0);
+    assert_eq!(stock(&sim, 0).get(metal), full);
+    // A warehouse takes the overflow; a tank does not take solid goods, only gas.
+    let wh = place(&mut sim, 0, "warehouse", 2.0, 20.0);
+    let tank = place(&mut sim, 0, "tank", 4.0, 20.0);
+    assert_eq!(sim.buildings[&tank].items.free_for(&content.items, metal), 0);
+    assert!(sim.buildings[&tank].items.free_for(&content.items, gas) > 0);
+    run(&mut sim, 5.0);
+    assert!(stock(&sim, 0).get(metal) > full, "income flows again");
+    assert!(sim.buildings[&wh].items.items.get(metal) > 0, "into the warehouse");
+    assert_eq!(sim.buildings[&cc].items.mass(&content.items), cap, "the command center stays full");
+}
+
+#[test]
+fn an_unfinished_storage_building_holds_no_stock() {
+    let mut sim = new_sim(1);
+    let (planet, _) = home(&sim, 0);
+    let before = stock(&sim, 0);
+    let wh = sim.content.building_kind("warehouse").unwrap();
+    let (_, start) = home(&sim, 0);
+    let id = sim.spawn_building(0, wh, planet, geo::offset(start, 1.0, 30.0 / sim.system.planets[planet as usize].radius), None);
+    assert_eq!(sim.stores(0, planet), vec![core_of(&sim, 0)], "only the finished command center");
+    sim.buildings.get_mut(&id).unwrap().items.items.add(0, 5 * MILLI as u64);
+    assert_eq!(stock(&sim, 0), before, "what is in a building site does not count");
+}
+
+#[test]
+fn the_avatar_moves_items_between_bag_and_storage() {
+    let mut sim = new_sim(2);
+    let (planet, _) = home(&sim, 0);
+    let metal = 0;
+    let cc = core_of(&sim, 0);
+    let enemy_cc = core_of(&sim, 1);
+    let mine = |sim: &Sim| sim.buildings[&cc].items.items.get(metal);
+    let start = mine(&sim);
+    let unit = MILLI as u64;
+
+    // Nothing works without a walking avatar.
+    sim.command(0, GameCommand::Withdraw { building: cc, item: metal, amount: 5 * unit });
+    assert_eq!(mine(&sim), start);
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let me = sim.player(0).unwrap().avatar.unwrap();
+
+    sim.command(0, GameCommand::Withdraw { building: cc, item: metal, amount: 5 * unit });
+    assert_eq!(sim.player(0).unwrap().bag.items.get(metal), 5 * unit);
+    assert_eq!(mine(&sim), start - 5 * unit);
+    assert_eq!(sim.snapshot().buildings.iter().find(|b| b.id == cc).unwrap().items.get(metal), start - 5 * unit);
+
+    // The bag holds 20 kg: asking for more takes what fits, then it is full.
+    sim.command(0, GameCommand::Withdraw { building: cc, item: metal, amount: 100 * unit });
+    assert_eq!(sim.player(0).unwrap().bag.items.get(metal), 20 * unit);
+    sim.take_notices();
+    sim.command(0, GameCommand::Withdraw { building: cc, item: metal, amount: unit });
+    assert!(sim.take_notices().iter().any(|(_, t)| t.contains("full")));
+
+    // Back in; the hand lets go of an item that is no longer in the bag.
+    sim.player_mut(0).unwrap().hand = Some(metal);
+    sim.command(0, GameCommand::Deposit { building: cc, item: metal, amount: 100 * unit });
+    assert!(sim.player(0).unwrap().bag.items.is_empty());
+    assert_eq!(sim.player(0).unwrap().hand, None);
+    assert_eq!(mine(&sim), start);
+
+    // An enemy storage is closed, and so is one the avatar is far from.
+    sim.command(0, GameCommand::Withdraw { building: enemy_cc, item: metal, amount: unit });
+    assert!(sim.player(0).unwrap().bag.items.is_empty());
+    let r = sim.system.planets[planet as usize].radius;
+    let Loc::Ground { dir, .. } = sim.units[&me].loc else { panic!() };
+    sim.units.get_mut(&me).unwrap().loc = Loc::Ground { planet, dir: geo::offset(dir, 0.0, 200.0 / r) };
+    sim.take_notices();
+    sim.command(0, GameCommand::Withdraw { building: cc, item: metal, amount: unit });
+    assert!(sim.player(0).unwrap().bag.items.is_empty());
+    assert!(sim.take_notices().iter().any(|(_, t)| t.contains("far")));
+}
+
+#[test]
+fn a_destroyed_storage_drops_half_of_what_was_in_it() {
+    let mut sim = new_sim(1);
+    let (planet, _) = home(&sim, 0);
+    let wh = place(&mut sim, 0, "warehouse", 2.0, 20.0);
+    sim.buildings.get_mut(&wh).unwrap().items.items.add(0, 10 * MILLI as u64);
+    let piles = sim.piles.len();
+    sim.buildings.get_mut(&wh).unwrap().hp = 0.0;
+    sim.cleanup_dead();
+    assert!(!sim.buildings.contains_key(&wh));
+    assert_eq!(sim.piles.len(), piles + 1);
+    let pile = sim.piles.values().find(|p| p.items.items.get(0) > 0).unwrap();
+    assert_eq!(pile.planet, planet);
+    assert_eq!(pile.items.items.get(0), 5 * MILLI as u64);
+}
+
+#[test]
+fn a_colony_ship_costs_its_cargo_on_top() {
+    let sim = new_sim(1);
+    let def = sim.content.unit(sim.content.unit_kind("colony_ship").unwrap());
+    assert!(def.price().get(0) > def.cost.amounts.get(0), "cargo is part of the price");
+    assert_eq!(def.price().get(0), def.cost.amounts.get(0) + def.cargo.amounts.get(0));
 }

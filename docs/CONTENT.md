@@ -119,6 +119,8 @@ Then put `"heavy_drone"` into the `trains` list of a building.
 | `core` | building | losing the last one loses the match |
 | `start: true` | building | the building every player begins with (exactly one) |
 | `pop` | building | housing |
+| `storage: Some((capacity: kg, filter: [tags]))` | building | holds items; the planet's stock is the sum over its storage buildings (see below) |
+| `cargo: (metal: 200)` | unit (colonizer) | starter stock for the planet it founds; paid on top of `cost` |
 | `tech` | unit, building | research needed first (`data/research.ron`) |
 | `resource` | item | a stock item |
 | `portable` | item | can be picked up, carried, held (`color`, box `size` in m) |
@@ -130,8 +132,18 @@ Then put `"heavy_drone"` into the `trains` list of a building.
 
 `cc_core::item::Inventory` is the one container type: `max_mass` in grams, `filter` (allowed
 tags), `items`. Amounts are whole milli-units (`1.0` in a data file = `1000`). Items move only
-through `cc_core::item::transfer`, which moves the whole amount or nothing. Today the player's
-stock uses it; storages, backpacks and piles come with the storage package.
+through `cc_core::item::transfer`, which moves the whole amount or nothing. Containers: the
+avatar's bag, item piles on the ground and **storage buildings**.
+
+**Stock per planet.** There is no global stock. What a player owns on a planet is whatever lies
+in its finished `storage` buildings there (`Sim::stock_at`). The command center and the outpost
+are storages, so are the warehouse (solid goods) and the tank (liquids). Costs are paid from the
+stock of the planet where they are spent (build site, training building, lab). Income and
+mining go into the storages of the building's planet, and **a full storage stops the
+extractor**. To use goods on another planet, carry them (the avatar's bag) or launch a colony
+ship, whose `cargo` becomes the new outpost's first stock. A destroyed storage drops half of
+its items as a pile. Rules for new content: give a building `storage` and it is a container;
+the code never asks for an id.
 
 ## Not there yet
 

@@ -24,7 +24,7 @@ use cc_core::content::{Aura, BuildingKind, DamageKind, Domain, Sensors, UnitKind
 use cc_core::research::{self, Stats, TechKind};
 use cc_core::settings::MatchSettings;
 use cc_core::system::{ORBIT_ALTITUDE, PAD_RADIUS, SUN_RADIUS, StarSystem};
-use cc_core::item::{MILLI, milli, transfer};
+use cc_core::item::{ItemDef, MILLI, milli, transfer};
 use cc_core::{Amounts, ContentDb, Inventory, ItemKind, PlayerId, Res, Vec3, geo};
 use cc_protocol::*;
 
@@ -42,6 +42,8 @@ pub const DISEMBARK_HEIGHT: f32 = 22.0;
 pub const PARK_HEIGHT: f32 = 1.6;
 /// How close the avatar must stand to a pile to pick it up (m); the client aims a bit shorter.
 pub const PICKUP_RANGE: f32 = 4.5;
+/// How close to a storage building's edge the avatar must stand to use it (m).
+pub const STORE_RANGE: f32 = 5.0;
 /// Farthest a thrown item lands from the avatar (m).
 pub const DROP_RANGE: f32 = 3.0;
 /// Piles lying around at most (a full match must not fill the snapshot).
@@ -101,6 +103,8 @@ pub struct Building {
     /// Labs: queued research projects (the first one runs).
     pub research: Vec<TechKind>,
     pub research_time: f32,
+    /// Storage buildings: what is in them (empty and unused for every other building).
+    pub items: Inventory,
 }
 
 impl Building {
@@ -122,10 +126,10 @@ pub struct Pile {
 pub struct PlayerState {
     pub id: PlayerId,
     pub slot: u8,
-    pub stock: Amounts,
-    /// Per second.
-    pub income: Amounts,
-    /// Income below one milli-unit, kept for the next tick (per item).
+    /// Resources per second on each planet (index = planet), for the HUD. The stock itself is
+    /// not here: it lives in the storage buildings (`Building::items`).
+    pub income: Vec<Amounts>,
+    /// Income below one milli-unit, kept for the next tick (index = planet * items + item).
     carry: Vec<f32>,
     pub pop: u32,
     pub pop_cap: u32,
@@ -189,6 +193,29 @@ pub struct Sim {
     stats: BTreeMap<PlayerId, Arc<Stats>>,
     /// Stealthed units: bit mask of the players who can target them right now.
     detected: BTreeMap<EntityId, u32>,
+}
+
+/// Puts `amount` of `kind` into the containers `ids` in turn; what no container has room for is
+/// lost, unless `force` is set (then the first container takes the rest above its capacity).
+/// Returns how much went in.
+fn deposit_into(buildings: &mut BTreeMap<EntityId, Building>, items: &[ItemDef], ids: &[EntityId], kind: ItemKind, amount: u64, force: bool) -> u64 {
+    let mut left = amount;
+    for id in ids {
+        if left == 0 {
+            break;
+        }
+        if let Some(b) = buildings.get_mut(id) {
+            left -= b.items.deposit(items, kind, left);
+        }
+    }
+    if force
+        && left > 0
+        && let Some(b) = ids.first().and_then(|id| buildings.get_mut(id))
+    {
+        b.items.items.add(kind, left);
+        left = 0;
+    }
+    amount - left
 }
 
 /// A weapon hit, applied after everything moved and fired.
@@ -280,17 +307,17 @@ impl Sim {
         let cc = content.buildings.iter().position(|b| b.start).expect("validated: one start building") as BuildingKind;
         // One entry per unit to spawn, in data order.
         let crew: Vec<UnitKind> = content.units.iter().enumerate().flat_map(|(k, u)| std::iter::repeat_n(k as UnitKind, u.start as usize)).collect();
-        let mut stock = Amounts::default();
+        let mut start_stock = Amounts::default();
         for (r, amount) in Res::ALL.into_iter().zip(settings.start.amounts()) {
-            stock.add(r.item(), milli(amount));
+            start_stock.add(r.item(), milli(amount));
         }
+        let planets = sim.system.planets.len();
         for p in players {
             sim.players.push(PlayerState {
                 id: p.id,
                 slot: p.slot,
-                stock: stock.clone(),
-                income: Amounts::default(),
-                carry: vec![0.0; content.items.len()],
+                income: vec![Amounts::default(); planets],
+                carry: vec![0.0; planets * content.items.len()],
                 pop: 0,
                 pop_cap: 0,
                 defeated: false,
@@ -311,6 +338,9 @@ impl Sim {
             b.progress = 1.0;
             b.hp = base.building(cc).hp;
             b.shield = base.building(cc).shield;
+            for (kind, amount) in start_stock.iter() {
+                b.items.deposit(&content.items, kind, amount);
+            }
             let ring = (sim.content.building(cc).radius + 3.0) / radius;
             for (i, kind) in crew.iter().enumerate() {
                 let dir = geo::offset(start, 0.4 + i as f32 * 1.5, ring);
@@ -384,6 +414,7 @@ impl Sim {
                 since_hit: 99.0,
                 research: Vec::new(),
                 research_time: 0.0,
+                items: self.content.building(kind).storage.as_ref().map(|s| s.container()).unwrap_or_default(),
             },
         );
         id
@@ -512,25 +543,93 @@ impl Sim {
         self.content.building_requires[kind as usize].iter().copied().find(|r| !self.has_finished(player, *r))
     }
 
-    fn pay(&mut self, player: PlayerId, cost: Amounts) -> bool {
-        let Some(p) = self.player_mut(player) else { return false };
-        if let Some(missing) = p.stock.missing(&cost) {
+    /// The finished storage buildings of a player on a planet, by id: the planet's stock lives
+    /// in them.
+    fn stores(&self, player: PlayerId, planet: u16) -> Vec<EntityId> {
+        self.buildings
+            .values()
+            .filter(|b| b.owner == player && b.planet == planet && b.finished() && self.content.building(b.kind).storage.is_some())
+            .map(|b| b.id)
+            .collect()
+    }
+
+    /// Everything a player holds on a planet (the sum over its storage buildings there).
+    pub fn stock_at(&self, player: PlayerId, planet: u16) -> Amounts {
+        let mut total = Amounts::default();
+        for b in self.buildings.values().filter(|b| b.owner == player && b.planet == planet && b.finished()) {
+            total.add_all(&b.items.items);
+        }
+        total
+    }
+
+    /// Takes `cost` from the stock of `planet` (all or nothing).
+    fn pay(&mut self, player: PlayerId, planet: u16, cost: Amounts) -> bool {
+        if let Some(missing) = self.stock_at(player, planet).missing(&cost) {
             let name = self.content.item(missing).name.to_lowercase();
-            self.notice(player, format!("Not enough {name}."));
+            let pname = self.system.planets[planet as usize].name.clone();
+            self.notice(player, format!("Not enough {name} on {pname}."));
             return false;
         }
-        for (kind, amount) in cost.iter() {
-            p.stock.remove(kind, amount);
+        let mut left = cost;
+        for id in self.stores(player, planet) {
+            let b = self.buildings.get_mut(&id).expect("listed above");
+            for (kind, amount) in left.clone().iter() {
+                let take = amount.min(b.items.items.get(kind));
+                b.items.items.remove(kind, take);
+                left.remove(kind, take);
+            }
         }
         true
     }
 
-    fn refund(&mut self, player: PlayerId, cost: Amounts, factor: f32) {
-        if let Some(p) = self.player_mut(player) {
-            for (kind, amount) in cost.iter() {
-                p.stock.add(kind, (amount as f64 * factor as f64).round() as u64);
-            }
+    /// Gives `factor` of `cost` back to the stock of `planet` (above the capacity if need be).
+    fn refund(&mut self, player: PlayerId, planet: u16, cost: Amounts, factor: f32) {
+        let ids = self.stores(player, planet);
+        for (kind, amount) in cost.iter() {
+            deposit_into(&mut self.buildings, &self.content.items, &ids, kind, (amount as f64 * factor as f64).round() as u64, true);
         }
+    }
+
+    /// Moves items between the avatar's bag and a storage building of the player next to it.
+    fn store_move(&mut self, player: PlayerId, building: EntityId, item: ItemKind, amount: u64, into: bool) {
+        if let Err(why) = self.try_store_move(player, building, item, amount, into)
+            && !why.is_empty()
+        {
+            self.notice(player, why);
+        }
+    }
+
+    fn try_store_move(&mut self, player: PlayerId, building: EntityId, item: ItemKind, amount: u64, into: bool) -> Result<(), &'static str> {
+        let (planet, _, feet) = self.avatar_spot(player).ok_or("")?;
+        if amount == 0 || item as usize >= self.content.items.len() {
+            return Err("");
+        }
+        let content = self.content.clone();
+        let b = self.buildings.get_mut(&building).ok_or("")?;
+        let def = content.building(b.kind);
+        if b.owner != player || !b.finished() || def.storage.is_none() || b.planet != planet {
+            return Err("");
+        }
+        if self.system.planets[planet as usize].ground(b.dir).distance(feet) > def.radius + STORE_RANGE {
+            return Err("Too far away.");
+        }
+        let p = self.players.iter_mut().find(|p| p.id == player).ok_or("")?;
+        let (from, to) = if into { (&mut p.bag, &mut b.items) } else { (&mut b.items, &mut p.bag) };
+        if from.items.get(item) == 0 {
+            return Err("There is none of that.");
+        }
+        if !to.accepts(content.item(item)) {
+            return Err("That does not go in there.");
+        }
+        let amount = amount.min(from.items.get(item)).min(to.free_for(&content.items, item));
+        if amount == 0 {
+            return Err(if into { "The storage is full." } else { "Your bag is full." });
+        }
+        transfer(&content.items, from, to, item, amount).map_err(|_| "That does not fit.")?;
+        if into && p.hand == Some(item) && p.bag.items.get(item) == 0 {
+            p.hand = None;
+        }
+        Ok(())
     }
 
     /// The player's units among `ids` that take orders (avatars are moved by their client).
@@ -564,6 +663,8 @@ impl Sim {
             GameCommand::Pickup { pile } => self.pickup(player, pile),
             GameCommand::Drop { item, amount, dir } => self.drop_item(player, item, amount, dir),
             GameCommand::Hold { item } => self.hold(player, item),
+            GameCommand::Deposit { building, item, amount } => self.store_move(player, building, item, amount, true),
+            GameCommand::Withdraw { building, item, amount } => self.store_move(player, building, item, amount, false),
             GameCommand::Board => self.board(player),
             GameCommand::Disembark => self.disembark(player),
             GameCommand::ShipMove { pos } => self.move_ship(player, pos),
@@ -688,7 +789,7 @@ impl Sim {
                         return;
                     }
                 };
-                if !self.pay(player, self.content.building(kind).cost.amounts.clone()) {
+                if !self.pay(player, planet, self.content.building(kind).cost.amounts.clone()) {
                     return;
                 }
                 let b = self.spawn_building(player, kind, planet, dir, deposit);
@@ -713,6 +814,7 @@ impl Sim {
             }
             GameCommand::Train { building, kind } => {
                 let Some(b) = self.buildings.get(&building) else { return };
+                let planet = b.planet;
                 if b.owner != player || !b.finished() || !self.content.building_trains[b.kind as usize].contains(&kind) {
                     return;
                 }
@@ -728,7 +830,7 @@ impl Sim {
                 if self.content.unit(kind).obsolete {
                     return;
                 }
-                if self.pay(player, self.content.unit(kind).cost.amounts.clone()) {
+                if self.pay(player, planet, self.content.unit(kind).price()) {
                     self.buildings.get_mut(&building).expect("exists").queue.push(kind);
                 }
             }
@@ -737,13 +839,14 @@ impl Sim {
                 if b.owner != player {
                     return;
                 }
+                let planet = b.planet;
                 if let Some(k) = b.queue.pop() {
                     if b.queue.is_empty() {
                         b.train_time = 0.0;
                         b.stalled = false;
                     }
-                    let cost = self.content.unit(k).cost.amounts.clone();
-                    self.refund(player, cost, 1.0);
+                    let cost = self.content.unit(k).price();
+                    self.refund(player, planet, cost, 1.0);
                 }
             }
             GameCommand::Demolish { building } => {
@@ -752,19 +855,19 @@ impl Sim {
                     return;
                 }
                 b.hp = 0.0;
-                let (kind, finished, queue, research) =
-                    (b.kind, b.finished(), std::mem::take(&mut b.queue), std::mem::take(&mut b.research));
+                let (kind, planet, finished, queue, research) =
+                    (b.kind, b.planet, b.finished(), std::mem::take(&mut b.queue), std::mem::take(&mut b.research));
                 if !finished {
                     let cost = self.content.building(kind).cost.amounts.clone();
-                    self.refund(player, cost, 0.75);
+                    self.refund(player, planet, cost, 0.75);
                 }
                 for k in queue {
-                    let cost = self.content.unit(k).cost.amounts.clone();
-                    self.refund(player, cost, 1.0);
+                    let cost = self.content.unit(k).price();
+                    self.refund(player, planet, cost, 1.0);
                 }
                 for t in research {
                     let cost = self.content.tech(t).cost.amounts.clone();
-                    self.refund(player, cost, 1.0);
+                    self.refund(player, planet, cost, 1.0);
                 }
             }
             GameCommand::Research { building, tech } => {
@@ -775,6 +878,7 @@ impl Sim {
                 if b.owner != player || !b.finished() || !self.content.building(b.kind).research {
                     return;
                 }
+                let planet = b.planet;
                 if b.research.len() >= MAX_RESEARCH_QUEUE {
                     self.notice(player, "The research queue is full.");
                     return;
@@ -791,7 +895,7 @@ impl Sim {
                     self.notice(player, why);
                     return;
                 }
-                if self.pay(player, self.content.tech(tech).cost.amounts.clone()) {
+                if self.pay(player, planet, self.content.tech(tech).cost.amounts.clone()) {
                     self.buildings.get_mut(&building).expect("exists").research.push(tech);
                 }
             }
@@ -800,12 +904,13 @@ impl Sim {
                 if b.owner != player {
                     return;
                 }
+                let planet = b.planet;
                 if let Some(t) = b.research.pop() {
                     if b.research.is_empty() {
                         b.research_time = 0.0;
                     }
                     let cost = self.content.tech(t).cost.amounts.clone();
-                    self.refund(player, cost, 1.0);
+                    self.refund(player, planet, cost, 1.0);
                 }
             }
             GameCommand::Surrender => {
@@ -1070,36 +1175,55 @@ impl Sim {
     }
 
     fn economy(&mut self, dt: f32) {
-        // Per second: one row of `n` items for every player.
         let n = self.content.items.len();
-        let mut rates = vec![0.0f32; self.players.len() * n];
+        let planets = self.system.planets.len();
+        // The finished storage buildings of every (player, planet): where income goes.
+        let mut stores: BTreeMap<(PlayerId, u16), Vec<EntityId>> = BTreeMap::new();
+        for b in self.buildings.values().filter(|b| b.finished() && self.content.building(b.kind).storage.is_some()) {
+            stores.entry((b.owner, b.planet)).or_default().push(b.id);
+        }
+        // Per second: one row of `n` items for every (player, planet).
+        let mut rates = vec![0.0f32; self.players.len() * planets * n];
         for b in self.buildings.values().filter(|b| b.finished()) {
             let Some(st) = self.stats.get(&b.owner) else { continue };
             let st = st.building(b.kind);
             let Some(player) = self.players.iter().position(|p| p.id == b.owner) else { continue };
-            let row = &mut rates[player * n..][..n];
+            let row = &mut rates[(player * planets + b.planet as usize) * n..][..n];
             for &(kind, rate) in &st.income {
                 row[kind as usize] += rate;
             }
             if let Some(d) = b.deposit {
                 let left = self.deposits[d as usize];
                 if left > 0.0 {
+                    let item = self.system.deposits[d as usize].kind.item();
+                    // A full storage stops the extractor: nothing is mined that has no room.
+                    let room = stores
+                        .get(&(b.owner, b.planet))
+                        .map_or(0, |ids| ids.iter().map(|id| self.buildings[id].items.free_for(&self.content.items, item)).fold(0, u64::saturating_add));
                     let mining = self.system.planets[b.planet as usize].biome.traits().mining;
-                    let take = (st.rate * mining * dt).min(left);
+                    let take = (st.rate * mining * dt).min(left).min(room as f32 / MILLI);
                     self.deposits[d as usize] = left - take;
                     self.changed_deposits.insert(d);
-                    row[self.system.deposits[d as usize].kind.item() as usize] += take / dt;
+                    row[item as usize] += take / dt;
                 }
             }
         }
-        for (p, row) in self.players.iter_mut().zip(rates.chunks_exact(n)) {
-            p.income = Amounts::default();
-            for (k, rate) in row.iter().enumerate() {
-                let rate = rate * p.bonus;
-                let due = rate * dt * MILLI + p.carry[k];
-                p.carry[k] = due.fract();
-                p.stock.add(k as ItemKind, due as u64);
-                p.income.add(k as ItemKind, milli(rate));
+        for (pi, p) in self.players.iter_mut().enumerate() {
+            for planet in 0..planets {
+                p.income[planet] = Amounts::default();
+                let row = &rates[(pi * planets + planet) * n..][..n];
+                for (k, rate) in row.iter().enumerate() {
+                    let rate = rate * p.bonus;
+                    let slot = planet * n + k;
+                    let due = rate * dt * MILLI + p.carry[slot];
+                    p.carry[slot] = due.fract();
+                    if due >= 1.0
+                        && let Some(ids) = stores.get(&(p.id, planet as u16))
+                    {
+                        deposit_into(&mut self.buildings, &self.content.items, ids, k as ItemKind, due as u64, false);
+                    }
+                    p.income[planet].add(k as ItemKind, milli(rate));
+                }
             }
         }
         self.update_population();
@@ -1266,10 +1390,15 @@ impl Sim {
                 Ok((dir, deposit)) => {
                     let id = self.spawn_building(owner, kind, planet, dir, deposit);
                     let st = self.stats_of(owner).building(kind).clone();
+                    // The ship's starter cargo becomes the new planet's first stock.
+                    let cargo = self.units.get(&ship).map(|u| self.content.unit(u.kind).cargo.amounts.clone()).unwrap_or_default();
                     let b = self.buildings.get_mut(&id).expect("just spawned");
                     b.progress = 1.0;
                     b.hp = st.hp;
                     b.shield = st.shield;
+                    for (item, amount) in cargo.iter() {
+                        b.items.deposit(&self.content.items, item, amount);
+                    }
                     self.units.remove(&ship);
                     let (name, pname) = (self.content.building(kind).name.clone(), self.system.planets[planet as usize].name.clone());
                     self.notice(owner, format!("{name} founded on {pname}."));
@@ -1591,12 +1720,21 @@ impl Sim {
             }
             self.notice(id, if piloting { "Your ship was shot down — back in command." } else { "Your ship was destroyed." });
         }
-        let dead: Vec<(PlayerId, BuildingKind, Vec<UnitKind>)> =
-            self.buildings.values().filter(|b| b.hp <= 0.0).map(|b| (b.owner, b.kind, b.queue.clone())).collect();
+        let dead: Vec<Building> = self.buildings.values().filter(|b| b.hp <= 0.0).cloned().collect();
         self.buildings.retain(|_, b| b.hp > 0.0);
-        for (owner, kind, _) in dead {
-            let name = self.content.building(kind).name.clone();
-            self.notice(owner, format!("{name} destroyed."));
+        for b in dead {
+            let name = self.content.building(b.kind).name.clone();
+            self.notice(b.owner, format!("{name} destroyed."));
+            // What was inside lies on the ground, half of it.
+            let mut rest = Inventory::default();
+            for (kind, amount) in b.items.items.iter() {
+                rest.items.add(kind, amount / 2);
+            }
+            if !rest.items.is_empty() {
+                // Next to the wreck, not inside it, so the avatar can walk up to the pile.
+                let reach = (self.content.building(b.kind).radius + 2.0) / self.system.planets[b.planet as usize].radius;
+                self.spawn_pile(b.planet, geo::offset(b.dir, 0.0, reach), rest);
+            }
         }
     }
 
@@ -1734,6 +1872,7 @@ impl Sim {
                 shield: b.shield,
                 research: b.research.clone(),
                 research_progress: b.research.first().map(|t| b.research_time / self.content.tech(*t).time).unwrap_or(0.0),
+                items: b.items.items.clone(),
             })
             .collect();
         let players = self
@@ -1741,8 +1880,7 @@ impl Sim {
             .iter()
             .map(|p| PlayerSnap {
                 id: p.id,
-                stock: p.stock.clone(),
-                income: p.income.clone(),
+                income: p.income.iter().enumerate().filter(|(_, a)| !a.is_empty()).map(|(i, a)| (i as u16, a.clone())).collect(),
                 pop: p.pop,
                 pop_cap: p.pop_cap,
                 defeated: p.defeated,
