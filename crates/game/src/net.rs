@@ -400,7 +400,7 @@ pub fn pump_network(
 }
 
 /// Development helper: `CC_AUTOSTART=1` hosts a local game on port 47999, joins it and starts a
-/// match immediately (used for screenshots and smoke tests). `CC_SEED`, `CC_SIZE=small|large|huge`,
+/// match immediately (used for screenshots and smoke tests). `CC_SEED`, `CC_PLANETS=24`,
 /// `CC_START=high`, `CC_BOTS=<n>` (computer opponents, `CC_BOT=brutal:rusher` picks them).
 pub fn dev_autostart(
     mut stage: Local<u8>,

@@ -1,7 +1,7 @@
 //! Headless benchmark: 8 bots play, the server's work per tick is timed.
 //!
 //! ```text
-//! cargo run --release -p cc_bot --example bench -- [--minutes 20] [--seed 7]
+//! cargo run --release -p cc_bot --example bench -- [--minutes 20] [--seed 7] [--planets 24]
 //! ```
 //!
 //! A tick here is what the server does while a match runs: every bot thinks, the simulation
@@ -39,15 +39,18 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let mut minutes = 20.0f32;
     let mut seed = 7u64;
+    // About what the old "Medium" size gave 8 players.
+    let mut planets = 24u8;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--minutes" => minutes = args.next().and_then(|x| x.parse().ok()).expect("minutes"),
             "--seed" => seed = args.next().and_then(|x| x.parse().ok()).expect("seed"),
+            "--planets" => planets = args.next().and_then(|x| x.parse().ok()).expect("planets"),
             other => panic!("unknown argument {other}"),
         }
     }
 
-    let settings = MatchSettings { seed, max_players: PLAYERS, ..Default::default() };
+    let settings = MatchSettings { seed, planets, max_players: PLAYERS, ..Default::default() };
     let content = Arc::new(ContentDb::embedded());
     let sys = Arc::new(cc_core::system::generate(&settings, PLAYERS as usize));
     let config = BotConfig { difficulty: BotDifficulty::Brutal, style: BotStyle::Balanced };

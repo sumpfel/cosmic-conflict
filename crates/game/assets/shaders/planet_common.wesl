@@ -44,6 +44,7 @@ fn quat_rotate_inv(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
 
 // ---------------------------------------------------------------- noise
 
+// Integer hash (the sky's star field uses it).
 fn pcg3d(v0: vec3<u32>) -> vec3<u32> {
     var v = v0 * 1664525u + 1013904223u;
     v.x += v.y * v.z;
@@ -56,9 +57,13 @@ fn pcg3d(v0: vec3<u32>) -> vec3<u32> {
     return v;
 }
 
+// Dave Hoskins' "hash without sine" (hash33, MIT): float maths only. Integer hashes such as
+// pcg3d need 32-bit multiplies, which run at a quarter of the speed on many GPUs: with eight
+// lattice corners per noise sample and ~25 samples per pixel the hash was 40 % of the frame.
 fn grad3(i: vec3<f32>) -> vec3<f32> {
-    let h = pcg3d(bitcast<vec3<u32>>(vec3<i32>(i)));
-    return vec3<f32>(h & vec3<u32>(0xffffu)) * (2.0 / 65535.0) - 1.0;
+    var q = fract(i * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    return fract((q.xxy + q.yxx) * q.zyx) * 2.0 - 1.0;
 }
 
 // Gradient noise (about -1..1) with its analytic derivatives: (value, d/dx, d/dy, d/dz).
@@ -183,12 +188,17 @@ fn cloud_density(dir: vec3<f32>, pp: PlanetParams, time: f32) -> f32 {
     let q = p + warp * 1.3 + vec3<f32>(0.0, time * 0.004, 0.0);
     // Large shapes, eroded at their edges by finer billows (crisp, cauliflower-like borders).
     let shape = fbm(q, 3);
-    let detail = fbm(q * 3.3 + vec3<f32>(3.1, -7.2, 1.7), max(octaves - 1, 1));
     // Latitude belts: fewer clouds in the subtropics, more near the poles and the equator.
     let lat = abs(d.y);
-    let rim = 1.0 - smoothstep(-0.15, 0.35, shape);
-    let n = shape + 0.08 * cos(lat * 9.0) - 0.04 - rim * abs(detail) * 0.7 + detail * 0.12;
     let edge = (1.0 - coverage) * 0.5 - 0.22;
+    let base = shape + 0.08 * cos(lat * 9.0) - 0.04;
+    // The detail below adds at most 0.12 (|detail| < 1): clear sky stays clear without it.
+    if (base + 0.12 < edge) {
+        return 0.0;
+    }
+    let detail = fbm(q * 3.3 + vec3<f32>(3.1, -7.2, 1.7), max(octaves - 1, 1));
+    let rim = 1.0 - smoothstep(-0.15, 0.35, shape);
+    let n = base - rim * abs(detail) * 0.7 + detail * 0.12;
     // Sharp borders, denser cores.
     return smoothstep(edge, edge + 0.05, n) * (0.7 + 0.3 * smoothstep(edge + 0.05, edge + 0.3, n));
 }

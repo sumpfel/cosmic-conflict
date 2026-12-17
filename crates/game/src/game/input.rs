@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use cc_core::content::{BuildingKind, ContentDb, Domain, Sensors};
 use cc_core::geo;
-use cc_protocol::{EntityId, GameCommand, Target};
+use cc_protocol::{Activity, EntityId, GameCommand, Target};
 
 use super::camera::OrbitCam;
 use super::effects::Effects;
@@ -44,6 +44,78 @@ impl Drag {
     pub fn is_box(&self) -> bool {
         self.start.is_some_and(|s| s.distance(self.current) > 6.0)
     }
+}
+
+/// Saved selections: Ctrl+1–9 stores the selection, 1–9 recalls it, a quick second press flies
+/// the camera there.
+#[derive(Resource, Default)]
+pub struct ControlGroups {
+    pub groups: [Vec<EntityId>; 9],
+    last_recall: Option<(usize, f64)>,
+}
+
+const GROUP_KEYS: [KeyCode; 9] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
+
+impl ControlGroups {
+    /// Selects group `i`; true if it was already selected a moment ago (then fly there).
+    pub fn recall(&mut self, i: usize, world: &ClientWorld, selection: &mut Selection, now: f64) -> bool {
+        self.groups[i].retain(|id| world.units.contains_key(id) || world.buildings.contains_key(id));
+        if self.groups[i].is_empty() {
+            return false;
+        }
+        selection.0 = self.groups[i].clone();
+        let again = self.last_recall.is_some_and(|(g, t)| g == i && now - t < 0.4);
+        self.last_recall = Some((i, now));
+        again
+    }
+}
+
+/// Flies the camera to the planet an entity is on and turns it into view (ships: nothing).
+pub fn focus_on(world: &ClientWorld, orbit: &mut OrbitCam, id: EntityId) {
+    let planet = world.units.get(&id).map(|u| u.snap.planet).or_else(|| world.buildings.get(&id).map(|b| b.snap.planet));
+    if let Some(p) = planet.filter(|p| *p != cc_protocol::NO_PLANET) {
+        orbit.focus_planet(&world.system, p);
+        if let Some(pos) = world.entity_pos(id) {
+            orbit.look_at_dir((pos - world.system.planets[p as usize].center).normalize());
+        }
+    }
+}
+
+/// My builders (not colony ships) with nothing to do, in id order.
+pub fn idle_builders(world: &ClientWorld, content: &ContentDb) -> Vec<EntityId> {
+    world
+        .units
+        .values()
+        .filter(|u| {
+            u.snap.owner == world.me
+                && u.snap.activity == Activity::Idle
+                && !content.unit_builds[u.snap.kind as usize].is_empty()
+                && !content.unit(u.snap.kind).colonizer
+        })
+        .map(|u| u.snap.id)
+        .collect()
+}
+
+/// Selects the next idle builder after the current selection and flies there (I, or the HUD).
+pub fn select_next_idle(world: &ClientWorld, content: &ContentDb, selection: &mut Selection, orbit: Option<&mut OrbitCam>) -> bool {
+    let idle = idle_builders(world, content);
+    let after = selection.0.first().copied();
+    let Some(next) = idle.iter().copied().find(|id| after.is_some_and(|a| *id > a)).or(idle.first().copied()) else { return false };
+    selection.0 = vec![next];
+    if let Some(o) = orbit {
+        focus_on(world, o, next);
+    }
+    true
 }
 
 /// The entity under the cursor.
@@ -240,7 +312,7 @@ pub fn handle_input(
     mut orbit: Option<ResMut<OrbitCam>>,
     (mut selection, mut placement, mut drag, mut hover): (ResMut<Selection>, ResMut<Placement>, ResMut<Drag>, ResMut<Hover>),
     (mut planet_hover, motion): (ResMut<PlanetHover>, Res<AccumulatedMouseMotion>),
-    (mut fx, mut sound): (ResMut<Effects>, ResMut<Sound>),
+    (mut fx, mut sound, mut groups): (ResMut<Effects>, ResMut<Sound>, ResMut<ControlGroups>),
     mut ghost_q: Query<(&mut Transform, &mut Visibility)>,
     mut egui: bevy_egui::EguiContexts,
 ) {
@@ -267,22 +339,38 @@ pub fn handle_input(
     };
     let free_cam = orbit.as_ref().is_some_and(|o| o.is_free());
 
-    if !ui_keys && keys.just_pressed(KeyCode::Escape) {
-        if placement.kind.is_some() {
-            placement.kind = None;
-        } else {
-            selection.0.clear();
-        }
-    }
+    // Esc is handled by the HUD (placement, selection, windows, menu in one order).
     if !ui_keys && keys.just_pressed(KeyCode::KeyF)
         && let Some(id) = selection.0.first()
         && let Some(o) = orbit.as_mut()
     {
-        let planet = world.units.get(id).map(|u| u.snap.planet).or_else(|| world.buildings.get(id).map(|b| b.snap.planet));
-        if let Some(p) = planet.filter(|p| *p != cc_protocol::NO_PLANET) {
-            o.focus_planet(&world.system, p);
-            if let Some(pos) = world.entity_pos(*id) {
-                o.look_at_dir((pos - world.system.planets[p as usize].center).normalize());
+        focus_on(&world, o, *id);
+    }
+    if !ui_keys {
+        let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+        for (i, key) in GROUP_KEYS.iter().enumerate() {
+            if !keys.just_pressed(*key) {
+                continue;
+            }
+            if ctrl {
+                let mine: Vec<EntityId> = selection.0.iter().copied().filter(|id| world.owner_of(*id) == Some(world.me)).collect();
+                if !mine.is_empty() {
+                    groups.groups[i] = mine;
+                    sound.ui(Sfx::Select);
+                }
+            } else if groups.recall(i, &world, &mut selection, time.elapsed_secs_f64()) {
+                if let (Some(id), Some(o)) = (selection.0.first().copied(), orbit.as_mut()) {
+                    focus_on(&world, o, id);
+                }
+            } else if !groups.groups[i].is_empty() {
+                sound.ui(Sfx::Select);
+            }
+        }
+        if keys.just_pressed(KeyCode::KeyI) {
+            if select_next_idle(&world, content, &mut selection, orbit.as_deref_mut()) {
+                sound.ui(Sfx::Select);
+            } else {
+                sound.ui(Sfx::Error);
             }
         }
     }
@@ -729,5 +817,66 @@ pub fn dev_autoplay(
             }
         }
         selection.0 = drones;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use cc_core::settings::MatchSettings;
+    use cc_protocol::{GameStart, UnitSnap};
+
+    use super::*;
+    use crate::game::world::UnitView;
+
+    fn world_with(units: &[(EntityId, u8, &str, Activity)], content: &ContentDb) -> ClientWorld {
+        let settings = MatchSettings::default();
+        let sys = Arc::new(cc_core::system::generate(&settings, 2));
+        let start = GameStart { settings, players: Vec::new(), you: 0, map_hash: sys.hash };
+        let mut world = ClientWorld::new(sys, &start, Vec::new());
+        for (id, owner, kind, activity) in units {
+            let snap = UnitSnap { id: *id, owner: *owner, kind: content.unit_kind(kind).unwrap(), planet: 0, pos: [0.0, 1.0, 0.0], hp: 1.0, shield: 0.0, activity: *activity };
+            world.units.insert(*id, UnitView::for_test(snap));
+        }
+        world
+    }
+
+    #[test]
+    fn idle_builders_cycle_and_groups_recall() {
+        let content = ContentDb::embedded();
+        let mut world = world_with(
+            &[
+                (1, 0, "drone", Activity::Idle),
+                (2, 0, "drone", Activity::Building),
+                (3, 0, "drone", Activity::Idle),
+                (4, 1, "drone", Activity::Idle),
+                (5, 0, "trooper", Activity::Idle),
+                (6, 0, "colony_ship", Activity::Idle),
+            ],
+            &content,
+        );
+        // Only my idle builders, colony ships aside; I cycles through them and wraps.
+        assert_eq!(idle_builders(&world, &content), vec![1, 3]);
+        let mut sel = Selection::default();
+        let picks: Vec<EntityId> = (0..3).map(|_| {
+            assert!(select_next_idle(&world, &content, &mut sel, None));
+            sel.0[0]
+        }).collect();
+        assert_eq!(picks, vec![1, 3, 1]);
+
+        // A group comes back as saved, a quick second press asks to fly there, dead units drop out.
+        let mut groups = ControlGroups::default();
+        groups.groups[0] = vec![1, 5];
+        sel.0.clear();
+        assert!(!groups.recall(0, &world, &mut sel, 10.0));
+        assert_eq!(sel.0, vec![1, 5]);
+        assert!(groups.recall(0, &world, &mut sel, 10.2));
+        assert!(!groups.recall(0, &world, &mut sel, 11.0));
+        world.units.remove(&5);
+        groups.recall(0, &world, &mut sel, 20.0);
+        assert_eq!(sel.0, vec![1]);
+        assert!(!groups.recall(1, &world, &mut sel, 20.0), "empty group");
+        assert_eq!(sel.0, vec![1], "an empty group keeps the selection");
     }
 }

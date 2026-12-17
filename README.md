@@ -46,7 +46,10 @@ The toolchain (Rust 1.99.1) is pinned in `rust-toolchain.toml`.
 | Click a planet | fly to it (system view, free camera, or another planet in sight) |
 | C | free camera, not bound to a planet: WASD fly, Q / E down / up, Shift faster, Ctrl slower, right or middle drag look, wheel dash; C again returns |
 | Tab / Shift+Tab, H, Space | next planet, home planet, system view (also buttons in the top bar) |
-| F | focus the selection · Esc cancels placement / selection |
+| F | focus the selection |
+| Ctrl + 1–9, 1–9 | save the selection as a group, select a group (twice: fly there); also the strip top left |
+| I | next idle builder (also the "idle" button in the top bar) |
+| Esc | one step back: placement, research tree, menu, selection; with nothing left it opens the menu |
 | R | research tree (click a tech to research it in a lab) |
 
 ## Workspace

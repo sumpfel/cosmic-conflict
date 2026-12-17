@@ -9,7 +9,7 @@ use cc_protocol::ClientMsg;
 use crossbeam_channel::Receiver;
 
 use super::camera::OrbitCam;
-use super::input::{Placement, Selection};
+use super::input::{ControlGroups, Placement, Selection};
 use super::models::Models;
 use super::planet_mesh::planet_mesh;
 use super::planet_render::{PlanetAssets, spawn_planet_visual, spawn_rings};
@@ -103,6 +103,7 @@ pub fn teardown(
     q: Query<Entity, With<WorldEntity>>,
     mut selection: ResMut<Selection>,
     mut placement: ResMut<Placement>,
+    mut groups: ResMut<ControlGroups>,
 ) {
     for e in &q {
         commands.entity(e).despawn();
@@ -111,4 +112,5 @@ pub fn teardown(
     commands.remove_resource::<LoadingTask>();
     selection.0.clear();
     placement.kind = None;
+    *groups = ControlGroups::default();
 }
