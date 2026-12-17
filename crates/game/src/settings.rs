@@ -1,5 +1,6 @@
 //! Persisted player settings (RON in the OS config directory, e.g. `~/.config/cosmic-conflict/`).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
@@ -26,6 +27,8 @@ pub struct Settings {
     pub host: HostSetup,
     /// Addresses joined before, newest first.
     pub recent: Vec<String>,
+    /// Best score of every lobby minigame (`ui::arcade::Game::key`).
+    pub arcade_best: BTreeMap<String, u32>,
 }
 
 /// What the host picked last time: star system, seats, computer opponents, network.
@@ -107,6 +110,7 @@ impl Default for Settings {
             graphics: Graphics::default(),
             host: HostSetup::default(),
             recent: Vec::new(),
+            arcade_best: BTreeMap::new(),
         }
     }
 }
@@ -274,6 +278,7 @@ mod tests {
         assert_eq!(s.graphics, Graphics::default());
         assert_eq!(s.host, HostSetup::default());
         assert!(s.recent.is_empty());
+        assert!(s.arcade_best.is_empty());
     }
 
     #[test]

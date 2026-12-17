@@ -1,5 +1,6 @@
 //! User interface (egui): main menu, host/join, lobby, loading screen and the in-game HUD.
 
+mod arcade;
 mod hud;
 mod menu;
 mod preview;

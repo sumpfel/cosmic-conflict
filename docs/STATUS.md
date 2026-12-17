@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-12-15 (session 3e: website main page — logo, signpost, footer template, responsive fixes)._
+_Last updated: 2026-12-17 (session 3f: minigames in the lobby)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -373,6 +373,29 @@ Network sends are not timed. Client FPS with 8 players: not measured yet.
   `sec-head`, hangar), a flex figcaption with `<kbd>` keys, `g-5` rows wider than the container,
   team-card links that did not wrap, and long one-word headings ("Entwicklung",
   "Systemanforderungen.") on small phones.
+
+### Session 3f (2026-12-17) — minigames in the lobby
+
+- The lobby's right panel switches between **System** and **Arcade** (segments in its section
+  head), so chat, players and the Ready / Start button stay in view while waiting.
+- Three games (`ui/arcade.rs`), drawn with the egui painter in the website style and the
+  player's colour: **Snake** (ore pellets in the resource colours worth 1 / 2 / 3, faster as it
+  grows, walls and itself kill, may follow its own tail), **Meteors** (steer a ship through
+  falling rocks that get bigger, faster and denser over two minutes; 10 points a second, 50 per
+  crystal), **Breaker** (bat and ball, 5 × 12 blocks, the hit point on the bat sets the angle,
+  3 lives, a cleared wall gives a bonus and a faster wave).
+- Keys reach a game only while its board has the keyboard focus (click the board; Esc, Tab or a
+  click elsewhere lets go and pauses), so typing in the chat never steers. Arrows / WASD, the
+  mouse for Meteors and Breaker, Space launches, P pauses. Leaving the tab or starting the match
+  pauses a running game; it comes back paused.
+- Best score per game is saved in `settings.ron` (`arcade_best`); after a game **Share** posts
+  "Arcade · Snake: 37 points" in the lobby chat (normal chat message, no protocol change).
+- Dev helper: `CC_ARCADE=snake|meteors|breaker[:run]` (with `CC_AUTOSTART=lobby`) opens the
+  arcade, `:run` starts the game at once (screenshots).
+- Tests: 85 (+ snake moves / eats / grows / no reversing / wall / self / tail, meteors score and
+  collisions, breaker bounces / bricks / lives / next wave, brick layout).
+- Ideas: a shared high-score table for everyone in the lobby (needs a protocol message), the
+  arcade on the loading screen, a two-player game between lobby members.
 
 ## Roadmap
 

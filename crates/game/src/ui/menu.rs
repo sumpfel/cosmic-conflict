@@ -15,6 +15,7 @@ use cc_core::settings::{Abundance, BotConfig, BotDifficulty, BotStyle, MatchSett
 use cc_protocol::{ClientMsg, LobbyCmd, LobbyState};
 use egui::{Align, Align2, Color32, FontId, Layout, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
 
+use super::arcade::{Arcade, arcade_ui};
 use super::preview::{PreviewCache, system_preview};
 use super::settings_window::SettingsWindow;
 use super::theme::{self, BAR_H, DIM, FAINT, LINE, PANEL, PAPER, SIGNAL, WARN, caps, ease, label, mono, strong, title};
@@ -31,6 +32,28 @@ pub struct MenuUi {
     seed_text: String,
     /// The setup screen was prepared (new seed etc.) for this visit.
     prepared: bool,
+    /// What the lobby's right panel shows.
+    lobby_tab: LobbyTab,
+    /// Minigames for the wait in the lobby.
+    arcade: Arcade,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum LobbyTab {
+    #[default]
+    System,
+    Arcade,
+}
+
+impl LobbyTab {
+    const ALL: [LobbyTab; 2] = [LobbyTab::System, LobbyTab::Arcade];
+
+    fn label(self) -> &'static str {
+        match self {
+            LobbyTab::System => "System",
+            LobbyTab::Arcade => "Arcade",
+        }
+    }
 }
 
 // --- Home-screen intro -------------------------------------------------------------------------
@@ -437,6 +460,11 @@ pub fn menu_ui(
             Ok("join") => *screen = MenuScreen::Join,
             _ => {}
         }
+        // `CC_ARCADE=snake|meteors|breaker[:run]`: the lobby shows the arcade (with `CC_AUTOSTART=lobby`).
+        if let Some(arcade) = Arcade::from_env() {
+            state.arcade = arcade;
+            state.lobby_tab = LobbyTab::Arcade;
+        }
         // `CC_SKIRMISH=1`: start the saved skirmish setup at once (smoke tests).
         if std::env::var_os("CC_SKIRMISH").is_some() {
             *screen = MenuScreen::Skirmish;
@@ -507,7 +535,8 @@ pub fn menu_ui(
         MenuScreen::Lobby => {
             theme::shade(&ctx, 0.6);
             nav_bar(&ctx, &["Menu", if hosted.skirmish { "Skirmish" } else { "Lobby" }], 1.0);
-            lobby_screen(&ctx, &mut net, &mut hosted, &lobby, &mut chat, &mut settings, &mut state, &mut screen, &mut preview)
+            let dt = time.delta_secs();
+            lobby_screen(&ctx, &mut net, &mut hosted, &lobby, &mut chat, &mut settings, &mut state, &mut screen, &mut preview, dt, &mut sound)
         }
     }
     // Over the backdrop (and the left shade), under the menu.
@@ -1187,6 +1216,8 @@ fn lobby_screen(
     state: &mut MenuUi,
     screen: &mut MenuScreen,
     preview: &mut PreviewCache,
+    dt: f32,
+    sound: &mut Sound,
 ) {
     let Some(ls) = lobby.state.as_ref() else {
         egui::Area::new("lobby_wait".into()).anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
@@ -1308,9 +1339,25 @@ fn lobby_screen(
                     }
                 });
             } else {
-                // --- Star system ---
+                // --- Star system, or the arcade to pass the time ---
                 panel(ui, col, if wide { 492.0 } else { 0.0 }, |ui| {
-                    theme::section(ui, "03", "Star system");
+                    let mut tab = state.lobby_tab;
+                    let name = if tab == LobbyTab::Arcade { "Arcade" } else { "Star system" };
+                    theme::section_with(ui, "03", name, |ui| {
+                        theme::segments(ui, &mut tab, &LobbyTab::ALL, LobbyTab::label, true);
+                    });
+                    state.lobby_tab = tab;
+                    if tab == LobbyTab::Arcade {
+                        let mine = ls.players.iter().find(|p| Some(p.id) == me).map(|p| p.color).unwrap_or(settings.color);
+                        let out = arcade_ui(ui, &mut state.arcade, &mut settings.arcade_best, player_color32(mine), dt, if wide { 340.0 } else { 420.0 }, sound);
+                        if out.save {
+                            settings.save();
+                        }
+                        if let Some(line) = out.chat {
+                            net.send(ClientMsg::Lobby(LobbyCmd::Chat(line)));
+                        }
+                        return;
+                    }
                     let players = ls.players.len().max(1);
                     let colors: Vec<u8> = ls.players.iter().map(|p| p.color).collect();
                     ui.horizontal_top(|ui| {
