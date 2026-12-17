@@ -1,0 +1,268 @@
+<!-- Erzeugt von tools/port_from_website.py aus website/index.html -->
+<!-- ================================================================
+     HERO – Hintergrund: img/start/hero.jpg (1920×1080, Motiv eher rechts)
+     Rechts: echtes 3D-Modell aus dem Spiel (model = Modellname)
+     ================================================================ -->
+<header class="hero bg-slot shade-left" data-bg="img/start/hero.jpg">
+  <div class="container">
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <span class="label">Echtzeit-Strategie · Mehrspieler · PC</span>
+        <h1 class="hero-title">Cosmic <span>Conflict</span></h1>
+        <p class="lead">Jeder Spieler startet auf seinem eigenen Planeten – einer ganzen 3D-Welt, deren Oberfläche voller Rohstoffe steckt. Bau sie aus, schick Flotten ins All und erobere das Sternsystem.</p>
+        <div class="d-flex flex-wrap gap-2 mt-4">
+          <a class="btn btn-signal arrow" routerLink="/download">Herunterladen</a>
+          <a class="btn btn-line" routerLink="/erklaerung">Wie es funktioniert</a>
+        </div>
+      </div>
+      <figure class="hero-stage m-0">
+        <app-model-view #heroModel model="battlecruiser" spin="0.2" angle="-35" pitch="14" zoom="1.45" />
+        <figcaption class="figcap"><b>Abb. 01</b><span>{{ heroModel.name() }} · Echtzeit-Render · ziehen zum Drehen</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</header>
+
+<section aria-label="Eckdaten" class="readout">
+  <dl class="container my-0">
+    <div><dt>Spieler</dt><dd>1–8, auch gegen Bots</dd></div>
+    <div><dt>Genre</dt><dd>Echtzeit-Strategie</dd></div>
+    <div><dt>Welt</dt><dd>Ein Planet pro Spieler</dd></div>
+    <div><dt>Modus</dt><dd>Skirmish · LAN · Online</dd></div>
+    <div><dt>Status</dt><dd>Alpha</dd></div>
+  </dl>
+</section>
+
+
+<!-- ================================================================
+     00 WEGWEISER – direkt zu den Unterseiten (Namen wie im Menü)
+     ================================================================ -->
+<section class="sec sec-tight" aria-labelledby="wegweiser">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">00</span>Wegweiser</div>
+      <h2 class="sec-title" id="wegweiser">Was suchst du?</h2>
+    </div>
+    <ul class="ways">
+      <li>
+        <a routerLink="/download">
+          <span class="label">Download</span>
+          <h3>Spiel holen</h3>
+          <p>Installation, Systemanforderungen und Changelog – für Windows und Linux.</p>
+          <span class="go" aria-hidden="true"></span>
+        </a>
+      </li>
+      <li>
+        <a routerLink="/erklaerung">
+          <span class="label">Erklärung</span>
+          <h3>So wird gespielt</h3>
+          <p>Spielablauf, Steuerung und FAQ, dazu Konzept, Entwicklung, Combat und Hosting.</p>
+          <span class="go" aria-hidden="true"></span>
+        </a>
+      </li>
+      <li>
+        <a routerLink="/community">
+          <span class="label">Community</span>
+          <h3>Mitmachen</h3>
+          <p>GitHub, Regeln und Feedback – Fehler melden, Ideen einbringen, selbst mitbauen.</p>
+          <span class="go" aria-hidden="true"></span>
+        </a>
+      </li>
+      <li>
+        <a routerLink="/team">
+          <span class="label">Team</span>
+          <h3>Wer dahinter steckt</h3>
+          <p>Das Schulprojekt und die Leute, die Spiel, Server und diese Seite bauen.</p>
+          <span class="go" aria-hidden="true"></span>
+        </a>
+      </li>
+    </ul>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     01 DEIN PLANET – Bild: img/start/intro.jpg (4:3, 1200×900)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">01</span>Dein Planet</div>
+      <h2 class="sec-title">Eine ganze Welt, nur für dich.</h2>
+    </div>
+    <div class="split">
+      <div>
+        <p class="lead">In Cosmic Conflict gibt es keine flache Karte. Du startest auf einem echten Globus, und der gehört dir: von der Basis bis zur anderen Seite des Planeten.</p>
+        <div class="prose mt-3"><p>Metall, Kristall und Gas liegen nicht nur rund um den Start, sondern über die ganze Oberfläche verteilt. Wer wachsen will, baut Extraktoren rund um den Globus, schützt sie mit Geschütztürmen und Schilden – und schickt irgendwann Kolonieschiffe zu den neutralen Planeten dazwischen.</p></div>
+        <ul class="ticks">
+          <li>Jeder Spieler bekommt denselben Heimatplaneten, das Sternsystem ist symmetrisch – fair von Anfang an.</li>
+          <li>Bodentruppen kämpfen auf dem Planeten, Schiffe im Orbit und im freien All.</li>
+          <li>38 Technologien in 7 Feldern schalten Roboter, Fregatten und einen Schlachtkreuzer frei.</li>
+        </ul>
+        <a class="link arrow" routerLink="/konzept">Zum Konzept</a>
+      </div>
+      <figure class="fig">
+        <div class="media r-43 bg-slot" data-bg="img/start/intro.jpg" role="img" aria-label="Ausgebaute Basis auf einem Heimatplaneten, darüber Schiffe im Orbit"></div>
+        <figcaption><b>Abb. 02</b>Eine ausgebaute Basis auf dem Heimatplaneten, Schiffe im Orbit</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     02 ARSENAL – 3D-Hangar mit Modellen aus dem Spiel
+     keys: welche Modelle (Namen wie in assets/3d/manifest.json)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">02</span>Arsenal</div>
+      <div>
+        <h2 class="sec-title">Jedes Modell aus dem Spiel, zum Anfassen.</h2>
+        <p class="lead">Vom Infanteristen bis zum Schlachtkreuzer: Die Modelle hier sind dieselben Dateien wie im Spiel, mit denselben Materialien – und die Werte daneben kommen direkt aus den Spieldaten.</p>
+      </div>
+    </div>
+    <app-hangar keys="juggernaut,tank,artillery,sentinel,fighter,bomber,missile_frigate,battlecruiser,colony_ship,command_center,plasma_cannon,shield_generator" start="juggernaut" />
+    <div class="d-flex flex-wrap justify-content-between gap-3 mt-3">
+      <span class="drag-hint">Ziehen zum Drehen · Werte aus der aktuellen Spielversion</span>
+      <a class="link arrow" routerLink="/combat">Ganzes Arsenal</a>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     03 FEATURES – Bilder: img/start/feature-1.jpg … feature-4.jpg (4:3, 800×600)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">03</span>Features</div>
+      <h2 class="sec-title">Was dich erwartet.</h2>
+    </div>
+    <div class="cols" style="--n: 4">
+      <div>
+        <span class="num">03.1</span>
+        <div class="media r-43 bg-slot" data-bg="img/start/feature-1.jpg" role="img" aria-label="Heimatplanet aus dem All gesehen"></div>
+        <h3>Eigener Planet</h3>
+        <p>Ein Globus mit Gebirgen, Meeren und Atmosphäre – mit Wolken, Sonnenlicht und Schatten in Echtzeit.</p>
+      </div>
+      <div>
+        <span class="num">03.2</span>
+        <div class="media r-43 bg-slot" data-bg="img/start/feature-2.jpg" role="img" aria-label="Basis mit Rohstoffvorkommen auf einem Wüstenplaneten"></div>
+        <h3>Ressourcen überall</h3>
+        <p>Rund 50 Vorkommen pro Heimatplanet, über die ganze Kugel verteilt. Extraktoren bauen sie ab, bis sie leer sind.</p>
+      </div>
+      <div>
+        <span class="num">03.3</span>
+        <div class="media r-43 bg-slot" data-bg="img/start/feature-3.jpg" role="img" aria-label="Kampfschiffe im Orbit über einem Planeten"></div>
+        <h3>Boden, Orbit, All</h3>
+        <p>Schiffe fliegen zwischen den Planeten, schweben im niedrigen Orbit und greifen Bodenziele von oben an.</p>
+      </div>
+      <div>
+        <span class="num">03.4</span>
+        <div class="media r-43 bg-slot" data-bg="img/start/feature-4.jpg" role="img" aria-label="Lobby mit Spielern und Computergegnern"></div>
+        <h3>Mehrspieler &amp; Bots</h3>
+        <p>Bis zu acht Spieler im LAN oder online, dazu Computergegner in fünf Stufen und fünf Spielstilen.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     ZITAT – Hintergrund: img/start/parallax.jpg (1920×1080)
+     ================================================================ -->
+<section class="band bg-slot shade" data-bg="img/start/parallax.jpg">
+  <div class="container">
+    <p class="quote">Eine Sonne. Ein Ring aus Heimatwelten. Und dazwischen alles, worum es sich zu kämpfen lohnt.</p>
+    <p class="label mt-4 mb-0">— Das Sternsystem, aus dem Seed jeder Partie erzeugt</p>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     04 SCREENSHOTS – img/start/screenshot-1.jpg … screenshot-7.jpg (16:9, mind. 1280×720)
+     Größen: g-big = 2×2, g-wide = 2 breit, g-tall = 2 hoch · Klick öffnet das Bild groß
+     (data-caption = Bildunterschrift in der Großansicht)
+
+     Trailer später einbauen: eigene Sektion mit
+       <div class="ratio ratio-16x9"><iframe src="https://www.youtube-nocookie.com/embed/VIDEO-ID"
+            title="Trailer" allowfullscreen></iframe></div>
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">04</span>Screenshots</div>
+      <div>
+        <h2 class="sec-title">Aus dem Spiel.</h2>
+        <p class="lead">Alle Bilder stammen aus der aktuellen Version des Spiels. Klick vergrößert.</p>
+      </div>
+    </div>
+    <div class="gallery">
+      <div class="g-big bg-slot" data-bg="img/start/screenshot-1.jpg" role="img" aria-label="Basis aus niedriger Perspektive, Schiffe im Orbit" data-caption="Freie Kamera: eine ausgebaute Basis, darüber Schiffe im Orbit"></div>
+      <div class="bg-slot" data-bg="img/start/screenshot-2.jpg" role="img" aria-label="Gefecht über der Basis" data-caption="Angriff auf die Heimatbasis – Laser, Raketen und Plasma"></div>
+      <div class="bg-slot" data-bg="img/start/screenshot-3.jpg" role="img" aria-label="Forschungsbaum" data-caption="Der Forschungsbaum: 38 Technologien in 7 Feldern"></div>
+      <div class="bg-slot" data-bg="img/start/screenshot-4.jpg" role="img" aria-label="Ego-Perspektive in der Basis" data-caption="Ego-Perspektive: als Commander zu Fuß durch die eigene Basis"></div>
+      <div class="bg-slot" data-bg="img/start/screenshot-5.jpg" role="img" aria-label="Vulkanplanet" data-caption="Ein Vulkanplanet mit Lavaspalten"></div>
+      <div class="g-wide bg-slot" data-bg="img/start/screenshot-6.jpg" role="img" aria-label="Basis auf einem Wüstenplaneten" data-caption="Jedes Gebäude und jede Einheit auf einem Wüstenplaneten"></div>
+      <div class="g-wide bg-slot" data-bg="img/start/screenshot-7.jpg" role="img" aria-label="Spieloberfläche mit ausgewählter Kommandozentrale" data-caption="Die Oberfläche: Rohstoffe oben, Auswahl unten, Kamera rechts"></div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     05 NEUIGKEITEN – Vorschaubilder: img/start/news-1.jpg … news-3.jpg (16:10, 640×400)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">05</span>Neuigkeiten</div>
+      <h2 class="sec-title">Zuletzt passiert.</h2>
+    </div>
+    <ul class="rows">
+      <li>
+        <a class="row-link has-thumb" routerLink="/entwicklung" fragment="devlog">
+          <span class="num">05.1</span>
+          <span class="thumb bg-slot" data-bg="img/start/news-1.jpg"></span>
+          <div><h3>Zufällige Sonnensysteme und ein Sprung durch den Hyperraum</h3><p>Wie viele Planeten es gibt, würfelt der Seed aus; ihr Typ hängt vom Abstand zur Sonne ab – bis zu Gas- und Eisriesen mit Ringen. Das Hauptmenü beginnt mit einem Hyperraumsprung.</p></div>
+          <span class="meta">14.12.2026 <span class="go ms-3"></span></span>
+        </a>
+      </li>
+      <li>
+        <a class="row-link has-thumb" routerLink="/entwicklung" fragment="devlog">
+          <span class="num">05.2</span>
+          <span class="thumb bg-slot" data-bg="img/start/news-2.jpg"></span>
+          <div><h3>Neue Oberfläche im Stil der Website</h3><p>Menüs und HUD sehen jetzt aus wie diese Seite: Haarlinien, Monospace-Daten und eine Signalfarbe.</p></div>
+          <span class="meta">14.12.2026 <span class="go ms-3"></span></span>
+        </a>
+      </li>
+      <li>
+        <a class="row-link has-thumb" routerLink="/entwicklung" fragment="devlog">
+          <span class="num">05.3</span>
+          <span class="thumb bg-slot" data-bg="img/start/news-3.jpg"></span>
+          <div><h3>Freie Kamera und ein neuer Sternenhimmel</h3><p>Frei durchs System fliegen, Planeten per Klick anfliegen, dazu Milchstraße, Nebel und ferne Galaxien.</p></div>
+          <span class="meta">01.12.2026 <span class="go ms-3"></span></span>
+        </a>
+      </li>
+    </ul>
+    <a class="link arrow mt-4" routerLink="/entwicklung" fragment="devlog">Alle Devlogs</a>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     ABSCHLUSS – Hintergrund: img/shared/cta.jpg (1920×800)
+     ================================================================ -->
+<section class="band bg-slot shade-left" data-bg="img/shared/cta.jpg">
+  <div class="container">
+    <h2 class="sec-title mb-3">Bereit für deinen eigenen Planeten?</h2>
+    <p class="lead dim mb-4">Starte ein Skirmish gegen Computergegner oder hol deine Freunde ins Netzwerk – eine Partie ist in Sekunden aufgesetzt.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-signal arrow" routerLink="/download">Herunterladen</a>
+      <a class="btn btn-line" routerLink="/hosting">Mit Freunden spielen</a>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,21 @@
+/* Bootstrap Icons 1.11.3 (MIT, siehe LICENSE) – verkleinert auf die Symbole unten.
+   Ein anderes Symbol braucht die vollständige Schrift: font/bootstrap-icons.min.css und
+   font/fonts/ aus dem npm-Paket bootstrap-icons@1.11.3 hierher kopieren und statt dieser
+   Datei einbinden. */
+@font-face{font-display:block;font-family:"bootstrap-icons";src:url("fonts/bootstrap-icons.woff2") format("woff2")}
+.bi::before,[class*=" bi-"]::before,[class^=bi-]::before{display:inline-block;font-family:bootstrap-icons!important;font-style:normal;font-weight:400!important;font-variant:normal;text-transform:none;line-height:1;vertical-align:-.125em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+.bi-apple::before{content:"\f65b"}
+.bi-discord::before{content:"\f300"}
+.bi-github::before{content:"\f3ed"}
+.bi-instagram::before{content:"\f437"}
+.bi-twitch::before{content:"\f5ee"}
+.bi-ubuntu::before{content:"\f822"}
+.bi-windows::before{content:"\f65e"}
+.bi-youtube::before{content:"\f62b"}
+.bi-download::before{content:"\f30a"}
+.bi-envelope::before{content:"\f32f"}
+.bi-bug::before{content:"\f1dc"}
+.bi-chat-dots::before{content:"\f24a"}
+.bi-box-arrow-up-right::before{content:"\f1c5"}
+.bi-terminal::before{content:"\f5c3"}
+.bi-file-earmark-zip::before{content:"\f391"}

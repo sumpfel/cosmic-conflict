@@ -1,0 +1,53 @@
+<!-- Noch offen: E-Mail-Adresse unter „Kontakt“, Impressum und Datenschutz -->
+<footer class="cc-footer">
+  <div class="container">
+    <div class="row gx-4 gy-5">
+      <div class="col-lg-4">
+        <a class="footer-brand" routerLink="/"><img src="img/shared/logo.svg" alt="" width="36" height="36">Cosmic Conflict</a>
+        <p class="dim mt-3 mb-4" style="max-width: 24em">Echtzeit-Strategie im All: Jeder startet auf seinem eigenen Planeten. Ein Schulprojekt, gebaut mit Rust und Bevy.</p>
+        <dl class="footer-facts">
+          <div><dt>Status</dt><dd>Alpha</dd></div>
+          <div><dt>Plattform</dt><dd>Windows · Linux</dd></div>
+          <div><dt>Lizenz</dt><dd>GPL-3.0</dd></div>
+        </dl>
+      </div>
+      <div class="col-6 col-md-3 col-lg-2">
+        <h2 class="footer-title">Spiel</h2>
+        <ul class="footer-links">
+          <li><a routerLink="/">Start</a></li>
+          <li><a routerLink="/download">Download</a></li>
+          <li><a routerLink="/erklaerung">Erklärung</a></li>
+          <li><a routerLink="/konzept">Konzept</a></li>
+          <li><a routerLink="/entwicklung">Entwicklung</a></li>
+          <li><a routerLink="/combat">Combat</a></li>
+          <li><a routerLink="/hosting">Hosting</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-md-3 col-lg-2">
+        <h2 class="footer-title">Projekt</h2>
+        <ul class="footer-links">
+          <li><a routerLink="/community">Community</a></li>
+          <li><a routerLink="/team">Team</a></li>
+          <li><a routerLink="/entwicklung" fragment="devlog">Devlog</a></li>
+          <li><a href="https://github.com/sumpfel/cosmic-conflict">GitHub</a></li>
+        </ul>
+      </div>
+      <div class="col-md-6 col-lg-4">
+        <h2 class="footer-title">Kontakt</h2>
+        <dl class="footer-contact">
+          <div><dt>Fehler &amp; Ideen</dt><dd><a href="https://github.com/sumpfel/cosmic-conflict/issues">GitHub Issues</a></dd></div>
+          <div><dt>Mitmachen</dt><dd><a routerLink="/community" fragment="mitmachen">Community</a></dd></div>
+          <!-- E-Mail eintragen: <dd><a href="mailto:ADRESSE">ADRESSE</a></dd> -->
+          <div><dt>E-Mail</dt><dd class="dim">folgt</dd></div>
+          <div><dt>Projekt</dt><dd>Schulprojekt SYP · 2026/27</dd></div>
+        </dl>
+      </div>
+    </div>
+    <svg class="wordmark" viewBox="0 0 1000 96" aria-hidden="true" focusable="false"><text x="0" y="92" textLength="1000" lengthAdjust="spacingAndGlyphs">COSMIC CONFLICT</text></svg>
+    <div class="footer-bottom">
+      <span>&copy; {{ year }} Cosmic Conflict · Schulprojekt SYP · <span class="text-nowrap">GPL-3.0</span></span>
+      <span>3D-Modelle aus dem Spiel, in Echtzeit gerendert</span>
+      <span><a href="#">Impressum</a> · <a href="#">Datenschutz</a></span>
+    </div>
+  </div>
+</footer>

@@ -1,0 +1,134 @@
+<!-- Erzeugt von tools/port_from_website.py aus website/combat.html -->
+<!-- ================================================================
+     SEITENKOPF – Hintergrund: img/combat/hero.jpg (1920×900) · Modell rechts
+     ================================================================ -->
+<header class="phead bg-slot shade-head" data-bg="img/combat/hero.jpg">
+  <div class="container">
+    <div class="phead-grid">
+      <div class="phead-copy">
+        <nav class="crumbs" aria-label="Brotkrümelnavigation"><a routerLink="/">Start</a><span>/</span><a routerLink="/erklaerung">Erklärung</a><span>/</span><span aria-current="page">Combat</span></nav>
+        <h1>Combat</h1>
+        <p class="lead">Fünf Schadensarten, vier Rüstungsklassen, Schilde, Flächenschaden und Tarnung – am Boden, im Orbit und im freien All.</p>
+      </div>
+      <app-model-view model="plasma_cannon" spin="0.22" angle="20" />
+    </div>
+  </div>
+</header>
+
+
+<!-- ================================================================
+     01 GRUNDLAGEN – Bild: img/combat/intro.jpg (4:3, 1200×900)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">01</span>Grundlagen</div>
+      <h2 class="sec-title">Boden, Orbit und All.</h2>
+    </div>
+    <div class="split">
+      <div>
+        <p class="lead">Bodentruppen kämpfen auf ihrem Planeten, Schiffe überall. Jede Waffe legt fest, was sie treffen kann – Bodenziele, Ziele im All oder beides.</p>
+        <ul class="ticks">
+          <li>Bodeneinheiten laufen auf Großkreisen über den Globus und können ihn nicht verlassen.</li>
+          <li>Schiffe fliegen durchs All, schweben im niedrigen Orbit und beschießen von dort Bodenziele.</li>
+          <li>Gegen Schiffe braucht der Boden Flugabwehr: Flak Walker, Lancer, Raketenbatterien oder Geschütztürme.</li>
+          <li>Einheiten suchen sich Ziele in Reichweite selbst; ein Rechtsklick auf einen Gegner befiehlt den Angriff.</li>
+        </ul>
+      </div>
+      <figure class="fig">
+        <div class="media r-43 bg-slot" data-bg="img/combat/intro.jpg" role="img" aria-label="Gefecht über einer Basis, Schiffe im Orbit"></div>
+        <figcaption><b>Abb. 01</b>Eine feindliche Flotte über der Heimatbasis</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     02 ARSENAL – alle Einheiten, Schiffe, Verteidigungen und Sensoren
+     Liste, Namen und Werte kommen automatisch aus assets/3d/manifest.json
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">02</span>Arsenal</div>
+      <div>
+        <h2 class="sec-title">Alles, was kämpft.</h2>
+        <p class="lead">Jede Einheit, jedes Schiff, jede Verteidigung und jeder Sensor – mit den Werten der aktuellen Spielversion. Wähle links eine Einheit; die Farbfelder zeigen die acht Spielerfarben.</p>
+      </div>
+    </div>
+    <app-hangar categories="ground,ship,defence,sensors" start="juggernaut" [tabs]="[{ filter: 'ground', label: 'Boden' }, { filter: 'ship', label: 'Schiffe' }, { filter: 'defence', label: 'Abwehr' }, { filter: 'sensors', label: 'Sensoren' }]" teams />
+    <p class="drag-hint mt-3">Ziehen zum Drehen · Werte aus der aktuellen Spielversion</p>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     03 WER TRIFFT WEN – wird automatisch aus den Spieldaten gefüllt
+     (die Zeilen unten sind nur der Platzhalter ohne JavaScript)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">03</span>Ziele</div>
+      <div>
+        <h2 class="sec-title">Wer trifft wen?</h2>
+        <p class="lead">Alle bewaffneten Einheiten und Verteidigungen mit Grundschaden pro Schuss, Reichweite und erlaubten Zielen – direkt aus den Spieldaten, ohne Forschung.</p>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table tbl table-hover">
+        <thead><tr><th scope="col">Einheit</th><th scope="col">Typ</th><th scope="col">Schaden</th><th scope="col">Reichweite</th><th scope="col">Boden</th><th scope="col">All</th></tr></thead>
+        <tbody>
+          @for (m of armed(); track m.key) {
+            <tr>
+              <th scope="row">{{ m.name }}</th><td>{{ m.categoryLabel }}</td>
+              <td>{{ fmt(m.weapon!.damage) }}</td><td>{{ fmt(m.weapon!.range) }} m</td>
+              <td [class]="m.weapon!.ground ? 'yes' : 'no'">{{ m.weapon!.ground ? '●' : '–' }}</td>
+              <td [class]="m.weapon!.space ? 'yes' : 'no'">{{ m.weapon!.space ? '●' : '–' }}</td>
+            </tr>
+          } @empty {
+            <tr><th scope="row">Einheit</th><td>–</td><td>–</td><td>–</td><td class="no">–</td><td class="no">–</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     04 SCHADEN & SCHUTZ – Zahlen aus data/combat.ron
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">04</span>Mechanik</div>
+      <h2 class="sec-title">Schaden und Schutz.</h2>
+    </div>
+    <div class="cols" style="--n: 4">
+      <div><span class="num">04.1</span><h3>Schadensarten</h3><p>Kinetisch, Laser, Explosiv, Plasma und Ionen. Laser wirkt ×1,3 gegen leichte Ziele, Explosiv ×1,5 gegen Gebäude, Plasma ×1,45 gegen schwere Panzerung.</p></div>
+      <div><span class="num">04.2</span><h3>Ionen</h3><p>Zerreißen Schilde mit ×2,75, machen an nackten Hüllen aber nur etwa halben Schaden. Die Waffe für den ersten Schlag gegen eine geschützte Basis.</p></div>
+      <div><span class="num">04.3</span><h3>Rüstung</h3><p>Vier Klassen – leicht, mittel, schwer, Struktur – plus 0 bis 5 Punkte Panzerung pro Treffer. Mindestens 20 % kommen immer durch; Infanterie kratzt einen Bunker trotzdem kaum.</p></div>
+      <div><span class="num">04.4</span><h3>Schilde</h3><p>Fangen Treffer zuerst ab und laden sich nach 3 s ohne Treffer wieder auf. Der Schildgenerator gibt allem Eigenen in 16 m Umkreis bis zu 300 Schild extra.</p></div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     TAKTIK – Hintergrund: img/combat/taktik.jpg (1920×1080)
+     ================================================================ -->
+<section class="band bg-slot shade" data-bg="img/combat/taktik.jpg">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">05</span>Taktik</div>
+      <h2 class="sec-title">Drei Tipps für den Sieg.</h2>
+    </div>
+    <div class="cols" style="--n: 3">
+      <div><span class="num">05.1</span><h3>Mischen statt stapeln</h3><p>Jede Schadensart hat ihr Gegenstück. Eine gemischte Armee hat auf leichte Truppen, schwere Panzer und Gebäude gleichermaßen eine Antwort.</p></div>
+      <div><span class="num">05.2</span><h3>Erst die Schilde</h3><p>Gegen eine Basis unter Schilden zuerst Ionen oder kinetische Waffen einsetzen. Sind die Schilde unten, wirkt der Rest voll.</p></div>
+      <div><span class="num">05.3</span><h3>Augen offen halten</h3><p>Der Wraith Infiltrator ist getarnt und nur angreifbar, wenn ein Detektor ihn sieht. Ein Gravimetric Beacon oder ein Scout Rover deckt ihn auf.</p></div>
+    </div>
+  </div>
+</section>

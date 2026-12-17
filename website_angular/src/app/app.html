@@ -1,0 +1,13 @@
+<a class="visually-hidden-focusable skip-link" [routerLink]="[]" fragment="inhalt">Zum Inhalt springen</a>
+
+<!-- Navigation und Footer stehen nur hier; die Seiten kommen ins <router-outlet>. -->
+<app-site-nav />
+
+<main id="inhalt">
+  <router-outlet />
+</main>
+
+<app-site-footer />
+
+<!-- Bildansicht für Galerien und Bilder mit data-zoomable -->
+<app-lightbox />

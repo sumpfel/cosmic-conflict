@@ -1,0 +1,36 @@
+<nav class="navbar navbar-expand-lg fixed-top cc-nav" aria-label="Hauptnavigation">
+  <div class="container">
+    <a class="navbar-brand" routerLink="/">
+      <!-- Logo: public/img/shared/logo.svg (Planet mit Ring, Farben wie unter :root in src/styles.scss) -->
+      <img class="brand-logo" src="img/shared/logo.svg" alt="" width="30" height="30">
+      Cosmic Conflict
+    </a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav"
+            aria-controls="mainNav" aria-expanded="false" aria-label="Menü öffnen">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="mainNav">
+      <ul class="navbar-nav ms-auto">
+        <li class="nav-item">
+          <a class="nav-link" routerLink="/" routerLinkActive="active" ariaCurrentWhenActive="page"
+             [routerLinkActiveOptions]="{ exact: true }">Start</a>
+        </li>
+        <li class="nav-item"><a class="nav-link" routerLink="/download" routerLinkActive="active" ariaCurrentWhenActive="page">Download</a></li>
+        <li class="nav-item dropdown">
+          <button class="nav-link dropdown-toggle" type="button" [class.active]="inExplain()"
+                  data-bs-toggle="dropdown" aria-expanded="false">Erklärung</button>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" routerLink="/erklaerung" routerLinkActive="active" ariaCurrentWhenActive="page"><span class="num">00</span>Übersicht</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" routerLink="/konzept" routerLinkActive="active" ariaCurrentWhenActive="page"><span class="num">01</span>Konzept</a></li>
+            <li><a class="dropdown-item" routerLink="/entwicklung" routerLinkActive="active" ariaCurrentWhenActive="page"><span class="num">02</span>Entwicklung</a></li>
+            <li><a class="dropdown-item" routerLink="/combat" routerLinkActive="active" ariaCurrentWhenActive="page"><span class="num">03</span>Combat</a></li>
+            <li><a class="dropdown-item" routerLink="/hosting" routerLinkActive="active" ariaCurrentWhenActive="page"><span class="num">04</span>Hosting</a></li>
+          </ul>
+        </li>
+        <li class="nav-item"><a class="nav-link" routerLink="/community" routerLinkActive="active" ariaCurrentWhenActive="page">Community</a></li>
+        <li class="nav-item"><a class="nav-link" routerLink="/team" routerLinkActive="active" ariaCurrentWhenActive="page">Team</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>

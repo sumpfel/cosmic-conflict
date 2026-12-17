@@ -1,0 +1,212 @@
+<!-- Erzeugt von tools/port_from_website.py aus website/erklaerung.html -->
+<!-- ================================================================
+     SEITENKOPF – Hintergrund: img/erklaerung/hero.jpg (1920×900) · Modell rechts
+     ================================================================ -->
+<header class="phead bg-slot shade-head" data-bg="img/erklaerung/hero.jpg">
+  <div class="container">
+    <div class="phead-grid">
+      <div class="phead-copy">
+        <nav class="crumbs" aria-label="Brotkrümelnavigation"><a routerLink="/">Start</a><span>/</span><span aria-current="page">Erklärung</span></nav>
+        <h1>Erklärung</h1>
+        <p class="lead">Alles für deine erste Partie: worum es geht, wie eine Partie abläuft, was der Bildschirm zeigt und wie du steuerst. Die Unterseiten gehen tiefer.</p>
+      </div>
+      <app-model-view model="drone" spin="0.3" />
+    </div>
+  </div>
+</header>
+
+
+<!-- ================================================================
+     01 ÜBERBLICK
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">01</span>Überblick</div>
+      <h2 class="sec-title">Worum geht's?</h2>
+    </div>
+    <div class="split align-items-start">
+      <div>
+        <p class="lead">Cosmic Conflict ist ein Echtzeit-Strategiespiel im All. Du sammelst Rohstoffe, baust eine Basis, erforschst Technologien und schickst Armeen und Flotten los – alles gleichzeitig, ohne Runden.</p>
+        <div class="prose mt-3">
+          <p>Anders als in klassischen Strategiespielen gibt es keine flache Karte. Jeder Spieler startet auf einem eigenen Planeten, einer echten Kugel. Bodentruppen laufen auf dieser Kugel und können sie nicht verlassen; Schiffe fliegen durchs All, schweben über Planeten und greifen von dort Bodenziele an.</p>
+          <p>Dein Planet ist deine Festung und deine Rohstoffquelle zugleich: Die Vorkommen liegen über den ganzen Globus verteilt. Wer mehr will, gründet mit Kolonieschiffen Außenposten auf den neutralen Planeten – oder auf dem Planeten des Gegners.</p>
+        </div>
+      </div>
+      <div>
+        <span class="label d-block mb-2">Auf einen Blick</span>
+        <dl class="spec">
+          <div><dt>Genre</dt><dd>Echtzeit-Strategie in 3D</dd></div>
+          <div><dt>Spieler</dt><dd>1–8, Menschen und Bots gemischt</dd></div>
+          <div><dt>Spieldauer</dt><dd>ab ca. 15 Minuten</dd></div>
+          <div><dt>Ziel</dt><dd>als Letzter übrig bleiben</dd></div>
+          <div><dt>Modus</dt><dd>Skirmish · LAN · Online</dd></div>
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     02 THEMEN – Vorschaubilder: img/erklaerung/konzept.jpg, entwicklung.jpg,
+     combat.jpg, hosting.jpg (16:10, 640×400)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">02</span>Themen</div>
+      <h2 class="sec-title">Tiefer eintauchen.</h2>
+    </div>
+    <ul class="rows">
+      <li><a class="row-link has-thumb" routerLink="/konzept"><span class="num">02.1</span><span class="thumb bg-slot" data-bg="img/erklaerung/konzept.jpg"></span><div><h3>Konzept</h3><p>Die vier Regeln hinter dem Spiel, die drei Ressourcen und die Planetentypen.</p></div><span class="go"></span></a></li>
+      <li><a class="row-link has-thumb" routerLink="/entwicklung"><span class="num">02.2</span><span class="thumb bg-slot" data-bg="img/erklaerung/entwicklung.jpg"></span><div><h3>Entwicklung</h3><p>Rust und Bevy, generierte 3D-Modelle, die Architektur und was als Nächstes kommt.</p></div><span class="go"></span></a></li>
+      <li><a class="row-link has-thumb" routerLink="/combat"><span class="num">02.3</span><span class="thumb bg-slot" data-bg="img/erklaerung/combat.jpg"></span><div><h3>Combat</h3><p>Schadensarten, Rüstung und Schilde – und das ganze Arsenal in 3D.</p></div><span class="go"></span></a></li>
+      <li><a class="row-link has-thumb" routerLink="/hosting"><span class="num">02.4</span><span class="thumb bg-slot" data-bg="img/erklaerung/hosting.jpg"></span><div><h3>Hosting</h3><p>Mit Freunden spielen: im Spiel hosten oder einen eigenen Server starten.</p></div><span class="go"></span></a></li>
+    </ul>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     03 SPIELABLAUF – fünf Schritte, jeweils mit einem Modell aus dem Spiel
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">03</span>Spielablauf</div>
+      <h2 class="sec-title">Eine Partie in fünf Schritten.</h2>
+    </div>
+    <div class="cols" style="--n: 5">
+      <div>
+        <span class="num">Schritt 01</span>
+        <app-model-view style="--ratio: 1" model="scout_rover" spin="0.4" />
+        <h3>Planet erkunden</h3>
+        <p>Drohnen und Späher ziehen über den Globus. Die Vorkommen liegen überall – nicht nur neben der Basis.</p>
+      </div>
+      <div>
+        <span class="num">Schritt 02</span>
+        <app-model-view style="--ratio: 1" model="extractor" spin="0.4" />
+        <h3>Ressourcen abbauen</h3>
+        <p>Ein Extraktor auf einem Vorkommen fördert 2,5 Einheiten pro Sekunde, bis es leer ist.</p>
+      </div>
+      <div>
+        <span class="num">Schritt 03</span>
+        <app-model-view style="--ratio: 1" model="factory" spin="0.4" />
+        <h3>Basis ausbauen</h3>
+        <p>Fabrik, Robotik-Hangar und Orbitalwerft liefern Armee und Flotte, das Labor neue Technik.</p>
+      </div>
+      <div>
+        <span class="num">Schritt 04</span>
+        <app-model-view style="--ratio: 1" model="colony_ship" spin="0.4" />
+        <h3>Expandieren</h3>
+        <p>Ein Kolonieschiff fliegt zu einem anderen Planeten und gründet dort einen Außenposten.</p>
+      </div>
+      <div>
+        <span class="num">Schritt 05</span>
+        <app-model-view style="--ratio: 1" model="battlecruiser" spin="0.4" />
+        <h3>System erobern</h3>
+        <p>Wer weder Kommandozentrale noch Außenposten noch Kolonieschiff hat, ist raus. Der Letzte gewinnt.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     04 OBERFLÄCHE – Screenshot: img/erklaerung/hud.jpg (16:9, 1920×1080)
+     Markierungen verschieben: style="--x: 20%; --y: 30%"
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">04</span>Oberfläche</div>
+      <h2 class="sec-title">Was du auf dem Bildschirm siehst.</h2>
+    </div>
+    <div class="row g-4 g-lg-5">
+      <div class="col-lg-8">
+        <figure class="fig">
+          <div class="pins">
+            <div class="media r-video bg-slot" data-bg="img/erklaerung/hud.jpg" role="img" aria-label="Screenshot der Spieloberfläche mit ausgewählter Kommandozentrale" data-zoomable></div>
+            <span class="pin" style="--x: 32%; --y: 4%">01</span>
+            <span class="pin" style="--x: 73.5%; --y: 4%">02</span>
+            <span class="pin" style="--x: 70%; --y: 11%">03</span>
+            <span class="pin" style="--x: 27%; --y: 63%">04</span>
+            <span class="pin" style="--x: 80%; --y: 32%">05</span>
+          </div>
+          <figcaption><b>Abb. 01</b>Spieloberfläche, Kommandozentrale ausgewählt</figcaption>
+        </figure>
+      </div>
+      <div class="col-lg-4">
+        <ol class="legend">
+          <li><div><strong>Rohstoffe</strong><br><span>Vorrat und Einkommen pro Sekunde für Metall, Kristall und Gas, dahinter Bevölkerung und Wohnraum.</span></div></li>
+          <li><div><strong>Navigation</strong><br><span>Commander (aussteigen in die Ego-Perspektive), Forschung (<kbd>R</kbd>) und Menü.</span></div></li>
+          <li><div><strong>Ort &amp; Kamera</strong><br><span>Der aktuelle Planet und sein Biom, freie Kamera (<kbd>C</kbd>), System (<kbd>Leertaste</kbd>), Heimat (<kbd>H</kbd>).</span></div></li>
+          <li><div><strong>Auswahl</strong><br><span>Hülle, Rüstung und Sensoren des Gewählten, darunter Kacheln zum Bauen, Trainieren oder Forschen – samt Preis.</span></div></li>
+          <li><div><strong>Orbit</strong><br><span>Schiffe schweben über dem Planeten und greifen von dort auch Bodenziele an.</span></div></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     05 STEUERUNG – Bild: img/erklaerung/steuerung.jpg (4:5, 960×1200)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">05</span>Steuerung</div>
+      <h2 class="sec-title">Maus und Tastatur.</h2>
+    </div>
+    <div class="split align-items-start">
+      <div class="table-responsive">
+        <table class="table tbl">
+          <thead><tr><th scope="col">Eingabe</th><th scope="col">Aktion</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Linksklick / Ziehen</th><td>auswählen, Rahmen aufziehen · Doppelklick: alle dieser Art</td></tr>
+            <tr><th scope="row">Rechtsklick</th><td>bewegen, angreifen, beim Bauen helfen</td></tr>
+            <tr><th scope="row"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></th><td>über den Planeten bewegen (<kbd>Shift</kbd>: schneller)</td></tr>
+            <tr><th scope="row"><kbd>Q</kbd> <kbd>E</kbd> · mittlere Maustaste</th><td>Ansicht drehen und neigen</td></tr>
+            <tr><th scope="row">Mausrad</th><td>zoomen – von der Oberfläche bis zum ganzen System</td></tr>
+            <tr><th scope="row"><kbd>T</kbd></th><td>Draufsicht → schräg → flach</td></tr>
+            <tr><th scope="row">Klick auf einen Planeten</th><td>hinfliegen</td></tr>
+            <tr><th scope="row"><kbd>C</kbd></th><td>freie Kamera, nochmal <kbd>C</kbd> kehrt zurück</td></tr>
+            <tr><th scope="row"><kbd>Tab</kbd> · <kbd>H</kbd> · <kbd>Leertaste</kbd></th><td>nächster Planet · Heimat · Systemansicht</td></tr>
+            <tr><th scope="row"><kbd>F</kbd> · <kbd>R</kbd> · <kbd>Enter</kbd></th><td>Auswahl anfliegen · Forschung · Chat</td></tr>
+            <tr><th scope="row"><kbd>Esc</kbd></th><td>Bauen oder Auswahl abbrechen</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure class="fig">
+        <div class="media r-portrait bg-slot" data-bg="img/erklaerung/steuerung.jpg" role="img" aria-label="Ego-Perspektive zwischen den Gebäuden der eigenen Basis"></div>
+        <figcaption><b>Abb. 02</b><span>Ego-Perspektive: <kbd>WASD</kbd> laufen, <kbd>Leertaste</kbd> springen, <kbd>E</kbd> ins eigene Schiff, <kbd>Esc</kbd> zurück</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     06 FAQ
+     ================================================================ -->
+<section class="sec" id="faq">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">06</span>FAQ</div>
+      <div>
+        <h2 class="sec-title">Häufige Fragen.</h2>
+        <p class="lead">Nicht dabei? Frag in der <a routerLink="/community">Community</a>.</p>
+      </div>
+    </div>
+    <div class="qa">
+      <details open><summary>Kostet das Spiel etwas?</summary><div class="answer">Nein. Cosmic Conflict ist kostenlos und quelloffen (GPL-3.0). Der ganze Quellcode liegt auf <a href="https://github.com/sumpfel/cosmic-conflict">GitHub</a>.</div></details>
+      <details><summary>Kann ich auch alleine spielen?</summary><div class="answer">Ja. Im <em>Skirmish</em> spielst du gegen ein bis sieben Computergegner – Easy, Normal, Hard, Brutal oder Insane, jeweils mit einem Stil: Balanced, Rusher, Turtle, Armada, Expander oder Zufall. Die Bots halten sich an dieselben Regeln wie du; nur Insane bekommt 50 % mehr Einkommen.</div></details>
+      <details><summary>Brauche ich Internet?</summary><div class="answer">Für Skirmish und Spiele im lokalen Netzwerk nicht. Übers Internet muss der Host den TCP-Port 47900 freigeben – siehe <a routerLink="/hosting">Hosting</a>.</div></details>
+      <details><summary>Warum sehe ich nicht, wem ein Planet gehört?</summary><div class="answer">Das ist Absicht: Besitz ist geheime Information. Die Planetennamen zeigen nur deine eigene Anwesenheit. Was der Gegner baut, findest du heraus, indem du hinfliegst – Sensoren und echter Nebel des Krieges sind in Arbeit.</div></details>
+      <details><summary>Können Bodentruppen auf andere Planeten?</summary><div class="answer">Nicht direkt. Ein Kolonieschiff gründet einen Außenposten auf dem Zielplaneten, dort baust du eine Fabrik und deine Bodenarmee. Transporter für Bodentruppen stehen auf der Roadmap.</div></details>
+      <details><summary>Das Spiel ruckelt – was kann ich tun?</summary><div class="answer">Im Hauptmenü unter <em>Settings</em> eine niedrigere Grafikstufe wählen. Low und Medium sind für Laptops und ältere Grafikkarten gedacht; einzelne Optionen wie Schatten, Wolken oder Kantenglättung lassen sich auch getrennt abschalten.</div></details>
+    </div>
+  </div>
+</section>

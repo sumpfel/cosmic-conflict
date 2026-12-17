@@ -1,0 +1,195 @@
+<!-- Erzeugt von tools/port_from_website.py aus website/entwicklung.html -->
+<!-- ================================================================
+     SEITENKOPF – Hintergrund: img/entwicklung/hero.jpg (1920×900) · Modell rechts
+     ================================================================ -->
+<header class="phead bg-slot shade-head" data-bg="img/entwicklung/hero.jpg">
+  <div class="container">
+    <div class="phead-grid">
+      <div class="phead-copy">
+        <nav class="crumbs" aria-label="Brotkrümelnavigation"><a routerLink="/">Start</a><span>/</span><a routerLink="/erklaerung">Erklärung</a><span>/</span><span aria-current="page">Entwicklung</span></nav>
+        <h1>Entwicklung</h1>
+        <p class="lead">Wie Cosmic Conflict entsteht: mit Rust und Bevy, Modellen aus Python-Skripten, einem Server, der das Spiel rechnet – und vielen automatischen Tests.</p>
+      </div>
+      <app-model-view model="research_lab" spin="0.2" pitch="22" />
+    </div>
+  </div>
+</header>
+
+
+<!-- ================================================================
+     ZAHLEN – Stand 14.12.2026 (bei Gelegenheit aktualisieren)
+     ================================================================ -->
+<section class="sec-tight">
+  <div class="container">
+    <div class="figures">
+      <div><strong>18 000</strong><span>Zeilen Rust</span></div>
+      <div><strong>6</strong><span>Crates im Workspace</span></div>
+      <div><strong>40</strong><span>3D-Modelle</span></div>
+      <div><strong>80</strong><span>automatische Tests</span></div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     01 TECHNIK
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">01</span>Technik</div>
+      <h2 class="sec-title">Womit wir bauen.</h2>
+    </div>
+    <div class="split align-items-start">
+      <div class="prose">
+        <p>Das Spiel ist in <strong>Rust</strong> geschrieben. Rust ist schnell und fängt viele Fehler schon beim Kompilieren ab – wichtig, wenn Server und Client dieselben Regeln rechnen. Als Engine dient <strong>Bevy</strong>, selbst in Rust geschrieben und nach dem Entity-Component-System-Prinzip aufgebaut; die Menüs und das HUD zeichnet <strong>egui</strong>.</p>
+        <p>Inhalte stehen nicht im Code: Einheiten, Gebäude, Forschung und Schadensregeln liegen in RON-Dateien unter <code>data/</code> und lassen sich ohne Programmieren ändern. 73 automatische Tests prüfen Regeln, Sternsystem, Simulation, Bots und eine ganze Partie über TCP. Größere Features entstehen auf eigenen Branches – Chat, Ego-Perspektive, das eigene Schiff und der Nebel des Krieges kamen bzw. kommen von verschiedenen Teammitgliedern.</p>
+      </div>
+      <dl class="spec">
+        <div><dt>Sprache</dt><dd>Rust 1.99 (Edition 2024)</dd></div>
+        <div><dt>Engine</dt><dd>Bevy 0.20 · egui für die Oberfläche</dd></div>
+        <div><dt>Grafik</dt><dd>eigene WESL-Shader für Planeten, Atmosphäre und Himmel</dd></div>
+        <div><dt>3D-Modelle</dt><dd>Blender, per Python generiert · CC0-Texturen</dd></div>
+        <div><dt>Netzwerk</dt><dd>eigener TCP-Server, autoritative Simulation</dd></div>
+        <div><dt>Werkzeuge</dt><dd>Git &amp; GitHub · Scrum-Board · cargo test</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     02 ASSET-PIPELINE – Modell mit Umschalter Textur / Clay / Drahtgitter
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">02</span>Asset-Pipeline</div>
+      <h2 class="sec-title">Vom Drahtgitter zum fertigen Modell.</h2>
+    </div>
+    <div class="split">
+      <figure class="fig">
+        <app-model-view #pipeView [mode]="pipeViewMode()" model="juggernaut" spin="0.25" />
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+          <div class="modes" role="group" aria-label="Darstellung">
+            <button type="button" [attr.aria-pressed]="pipeViewMode() === 'pbr'" (click)="pipeViewMode.set('pbr')">Textur</button>
+            <button type="button" [attr.aria-pressed]="pipeViewMode() === 'clay'" (click)="pipeViewMode.set('clay')">Clay</button>
+            <button type="button" [attr.aria-pressed]="pipeViewMode() === 'wire'" (click)="pipeViewMode.set('wire')">Drahtgitter</button>
+          </div>
+          <span class="drag-hint">{{ pipeView.name() }} · ziehen zum Drehen</span>
+        </div>
+      </figure>
+      <div>
+        <div class="prose"><p>Kein Modell ist von Hand modelliert. Jedes entsteht aus einem Python-Skript, das Blender im Hintergrund ausführt – mit festem Zufalls-Seed, also bei jedem Durchlauf gleich. Ein Befehl erzeugt alle 40 Einheiten, Gebäude und Vorkommen neu.</p></div>
+        <ul class="ticks">
+          <li>Formen per Code: abgeschrägte Kanten, gewichtete Normalen, Paneele, Lüftungsgitter und andere Details.</li>
+          <li>Materialien aus CC0-Fototexturen von Poly Haven und ambientCG; die Spielerfarbe ist ein eigener Material-Slot.</li>
+          <li>Die Umgebungsverdeckung wird in Cycles gebacken, exportiert wird glTF – dieselbe Datei für Spiel und Website.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     03 ARCHITEKTUR – Bild: img/entwicklung/architektur.png (21:9, 2100×900)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">03</span>Architektur</div>
+      <div>
+        <h2 class="sec-title">Wie die Teile zusammenhängen.</h2>
+        <p class="lead">Der Server rechnet das Spiel, die Clients zeigen es nur an. Beide erzeugen aus demselben Seed dasselbe Sternsystem – über das Netz gehen nur Befehle und der aktuelle Zustand.</p>
+      </div>
+    </div>
+    <figure class="fig">
+      <div class="media r-wide bg-slot" data-bg="img/entwicklung/architektur.png" role="img" aria-label="Architektur-Diagramm: Client, Server, Simulation, Bots, Protokoll und Kern" data-zoomable></div>
+      <figcaption><b>Abb. 01</b>Sechs Crates in einem Cargo-Workspace</figcaption>
+    </figure>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     04 ROADMAP – Bild: img/entwicklung/roadmap.jpg (4:5, 960×1200)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">04</span>Roadmap</div>
+      <h2 class="sec-title">Was war, was kommt.</h2>
+    </div>
+    <div class="split align-items-start">
+      <ol class="timeline">
+        <li><span class="when">09.11.2026</span><div><h3>Phase 1 – Grundgerüst</h3><p>Sternsystem aus dem Seed, Einheiten auf Globen, Schiffe im All, Server mit Lobby.</p></div><span class="tag tag-done">Fertig</span></li>
+        <li><span class="when">16.–17.11.2026</span><div><h3>Phase 2 – Modelle, Forschung, Kampf</h3><p>40 generierte Modelle, 38 Technologien, Schadensarten, Planeten-Shader mit Atmosphäre und Wolken.</p></div><span class="tag tag-done">Fertig</span></li>
+        <li><span class="when">30.11.–14.12.2026</span><div><h3>Phase 3 – Gegner und Erlebnis</h3><p>Computergegner, Ego-Perspektive, eigenes Schiff, freie Kamera, zufällige Sonnensysteme, neue Oberfläche.</p></div><span class="tag tag-done">Fertig</span></li>
+        <li><span class="when">jetzt</span><div><h3>Phase 4 – Nebel des Krieges</h3><p>Der Server verrät nur noch, was deine Sensoren sehen. Sensoren, Tarnung und Ortung sind schon im Spiel.</p></div><span class="tag tag-signal">Läuft</span></li>
+        <li class="is-planned"><span class="when">danach</span><div><h3>Phase 5 – Größeres System</h3><p>Transporter für Bodentruppen, Planeten auf Umlaufbahnen, Wegfindung, Minikarte, Teams und Musik.</p></div><span class="tag">Geplant</span></li>
+      </ol>
+      <figure class="fig">
+        <div class="media r-portrait bg-slot" data-bg="img/entwicklung/roadmap.jpg" role="img" aria-label="Basis aus niedriger Perspektive"></div>
+        <figcaption><b>Abb. 02</b>Aktueller Stand: eine ausgebaute Basis</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     05 DEVLOG – Vorschaubilder: img/entwicklung/devlog-1.jpg … devlog-4.jpg (16:10, 640×400)
+     Ausführlich: docs/STATUS.md im Repository
+     ================================================================ -->
+<section class="sec" id="devlog">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">05</span>Devlog</div>
+      <div>
+        <h2 class="sec-title">Aus dem Entwicklertagebuch.</h2>
+        <p class="lead">Das vollständige Tagebuch steht in <a href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md">docs/STATUS.md</a>.</p>
+      </div>
+    </div>
+    <ul class="rows">
+      <li><a class="row-link has-thumb" href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md"><span class="num">05.1</span><span class="thumb bg-slot" data-bg="img/entwicklung/devlog-1.jpg"></span><div><h3>Zufällige Sonnensysteme und ein Sprung durch den Hyperraum</h3><p>Vulkan- und Felswelten nah an der Sonne, ganz außen Gas- und Eisriesen. Jeder Planetentyp hat Vor- und Nachteile – beim Wohnraum, beim Abbau und beim Bauen.</p></div><span class="meta">14.12.2026 <span class="go ms-3"></span></span></a></li>
+      <li><a class="row-link has-thumb" href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md"><span class="num">05.2</span><span class="thumb bg-slot" data-bg="img/entwicklung/devlog-2.jpg"></span><div><h3>Ein Design für Spiel und Website</h3><p>Dunkle Flächen, Haarlinien, Monospace für Zahlen und Orange als einzige Signalfarbe – die Schriften sind jetzt im Spiel eingebettet.</p></div><span class="meta">14.12.2026 <span class="go ms-3"></span></span></a></li>
+      <li><a class="row-link has-thumb" href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md"><span class="num">05.3</span><span class="thumb bg-slot" data-bg="img/entwicklung/devlog-3.jpg"></span><div><h3>Freie Kamera und ein neuer Himmel</h3><p>Der Himmel wird beim Start einmal in eine Cube-Map gebacken – eine halbe Sekunde, danach kostet er praktisch keine Rechenzeit.</p></div><span class="meta">01.12.2026 <span class="go ms-3"></span></span></a></li>
+      <li><a class="row-link has-thumb" href="https://github.com/sumpfel/cosmic-conflict/blob/main/docs/STATUS.md"><span class="num">05.4</span><span class="thumb bg-slot" data-bg="img/entwicklung/devlog-4.jpg"></span><div><h3>Computergegner in fünf Stufen</h3><p>Die Bots spielen nach denselben Regeln wie Menschen, mit Invasionen, Fokusfeuer und Rückzug. Im Test schlägt Brutal Normal in rund 18 Minuten.</p></div><span class="meta">30.11.2026 <span class="go ms-3"></span></span></a></li>
+    </ul>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     06 GALERIE – Bilder: img/entwicklung/concept-1.jpg … concept-4.jpg (4:3, 1200×900)
+     ================================================================ -->
+<section class="sec">
+  <div class="container">
+    <div class="sec-head">
+      <div class="sec-label"><span class="num">06</span>Galerie</div>
+      <div>
+        <h2 class="sec-title">Vom Modell ins Spiel.</h2>
+        <p class="lead">Die generierten Modelle im Blender-Render – und wie das Spiel heute aussieht. Klick vergrößert.</p>
+      </div>
+    </div>
+    <div class="row g-3">
+      <figure class="col-6 col-lg-3 m-0"><div class="media r-43 bg-slot" data-bg="img/entwicklung/concept-1.jpg" role="img" aria-label="Kontaktabzug der generierten Modelle" data-zoomable></div><figcaption class="figcap"><b>06.1</b>Die Modelle, in Blender Cycles gerendert</figcaption></figure>
+      <figure class="col-6 col-lg-3 m-0"><div class="media r-43 bg-slot" data-bg="img/entwicklung/concept-2.jpg" role="img" aria-label="Hauptmenü" data-zoomable></div><figcaption class="figcap"><b>06.2</b>Das Hauptmenü im neuen Stil</figcaption></figure>
+      <figure class="col-6 col-lg-3 m-0"><div class="media r-43 bg-slot" data-bg="img/entwicklung/concept-3.jpg" role="img" aria-label="Forschungsbaum" data-zoomable></div><figcaption class="figcap"><b>06.3</b>Der Forschungsbaum als Graph</figcaption></figure>
+      <figure class="col-6 col-lg-3 m-0"><div class="media r-43 bg-slot" data-bg="img/entwicklung/concept-4.jpg" role="img" aria-label="Ego-Perspektive" data-zoomable></div><figcaption class="figcap"><b>06.4</b>Ego-Perspektive in der Basis</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+
+<!-- ================================================================
+     QUELLCODE – Hintergrund: img/shared/cta.jpg
+     ================================================================ -->
+<section class="band bg-slot shade-left" data-bg="img/shared/cta.jpg">
+  <div class="container">
+    <h2 class="sec-title mb-3">Wirf einen Blick in den Code.</h2>
+    <p class="lead dim mb-4">Spiel, Server, Bots, die Blender-Skripte und diese Website – alles liegt auf GitHub, unter der GPL-3.0.</p>
+    <a class="btn btn-signal arrow" href="https://github.com/sumpfel/cosmic-conflict"><i class="bi bi-github"></i>Zum Repository</a>
+  </div>
+</section>
