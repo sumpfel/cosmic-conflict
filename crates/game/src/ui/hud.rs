@@ -1193,6 +1193,14 @@ pub fn hud_ui(
                         ui.label(strong(format!("Open the {}", content.building(b.snap.kind).name), 15.0).color(SIGNAL));
                     });
                 }
+                if let Some(item) = world.my_stats().and_then(|s| s.hand)
+                    && content.item(item).weapon.is_some()
+                {
+                    ui.horizontal(|ui| {
+                        theme::key(ui, "Left click");
+                        ui.label(strong(format!("Fire the {} (hold for automatic)", content.item(item).name), 15.0).color(SIGNAL));
+                    });
+                }
                 if let Some(item) = world.my_stats().and_then(|s| s.hand) {
                     ui.horizontal(|ui| {
                         theme::key(ui, "Right click");

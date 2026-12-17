@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 pub const DEFAULT_PORT: u16 = 47900;
 /// UDP port on which servers answer LAN discovery queries ([`discovery`]).
 pub const DISCOVERY_PORT: u16 = 47901;
@@ -131,6 +131,9 @@ pub enum GameCommand {
     Drop { item: ItemKind, amount: u64, dir: [f32; 3] },
     /// First person: holds an item from the bag in the hand (`None` = empty hand).
     Hold { item: Option<ItemKind> },
+    /// First person: the weapon in the hand fires along `dir` (unit vector in world space, from
+    /// the eyes). The server checks cooldown and range; the first enemy on the line is hit.
+    Fire { dir: [f32; 3] },
     /// First person: puts `amount` milli-units from the bag into a storage building of the
     /// player (the avatar must stand next to it). As much as fits goes in.
     Deposit { building: EntityId, item: ItemKind, amount: u64 },
@@ -321,6 +324,9 @@ mod tests {
         let m = ClientMsg::Command(GameCommand::Drop { item: 3, amount: 1000, dir: [0.0, 0.6, 0.8] });
         let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
         assert!(matches!(back, ClientMsg::Command(GameCommand::Drop { item: 3, amount: 1000, .. })));
+        let m = ClientMsg::Command(GameCommand::Fire { dir: [0.0, 0.0, 1.0] });
+        let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
+        assert!(matches!(back, ClientMsg::Command(GameCommand::Fire { dir: [0.0, 0.0, 1.0] })));
         let m = ClientMsg::Command(GameCommand::Hold { item: Some(3) });
         let back: ClientMsg = postcard::from_bytes(&postcard::to_allocvec(&m).unwrap()).unwrap();
         assert!(matches!(back, ClientMsg::Command(GameCommand::Hold { item: Some(3) })));

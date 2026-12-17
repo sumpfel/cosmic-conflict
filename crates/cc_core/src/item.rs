@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::Weapon;
+
 /// Index into `ContentDb::items`.
 pub type ItemKind = u16;
 
@@ -61,6 +63,9 @@ pub struct ItemDef {
     /// How many lie around every home base when the match starts (portable items only).
     #[serde(default)]
     pub scatter: u32,
+    /// A firearm: hold it in the hand and fire with `GameCommand::Fire`. Needs `portable`.
+    #[serde(default)]
+    pub weapon: Option<Weapon>,
 }
 
 /// How much of each item: sorted by kind, no zero entries.
@@ -239,6 +244,7 @@ mod tests {
             resource: None,
             portable: None,
             scatter: 0,
+            weapon: None,
         }
     }
 

@@ -381,6 +381,18 @@ _Last updated: 2026-12-17 (stock per planet, storages, bag <-> storage; before: 
 - Open: in-game feel check; interest filtering of storage contents (O3); real warehouse / tank
   models; bots do not build warehouses yet (a full command center stops their mining).
 
+## Weapon for first person (2026-12-17, SCRUM-48)
+
+- **Rifle** (`data/items.ron`, item component `weapon`, needs `portable`): one lies near every
+  home base. Pick it up, hold it (Tab -> Hold), **left click fires**, held down = automatic.
+  A click on an aimed item picks it up first; right click still throws the held item.
+- **Server** `GameCommand::Fire { dir }` (protocol 10): hit-scan from the eyes (`EYE_HEIGHT` 1.7 m),
+  first enemy on the line within range (`can_hit`, stealth respected), shared damage rules
+  (`CombatRules`), per-player `fire_cooldown`; a `Shot` from the avatar gives the tracer.
+  Own units are never hit; a miss shows nothing yet.
+- Test `a_held_rifle_hits_the_first_enemy_on_the_line` (hit, first on the line, cooldown, miss,
+  own unit, range). Not play-tested. Ideas: muzzle flash / sound, ammo, recoil, hit marker.
+
 ## Performance baseline (2026-12-14, ticket O1, with random solar systems)
 
 `cargo run --release -p cc_bot --example bench` (options `--minutes`, `--seed`): 8 Brutal bots,

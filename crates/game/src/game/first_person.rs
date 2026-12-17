@@ -166,6 +166,8 @@ pub struct FirstPerson {
     aimed: Option<EntityId>,
     /// An own storage building close enough to put items in and take them out.
     near_store: Option<EntityId>,
+    /// Seconds until the held weapon may fire again (the server enforces it too).
+    fire_cd: f32,
     /// The avatar (kept while the server removes it, so it stays hidden).
     avatar: Option<EntityId>,
     planet: u16,
@@ -795,6 +797,17 @@ pub fn first_person(
             && let Some(pile) = fp.aimed
         {
             net.command(GameCommand::Pickup { pile });
+        }
+        // Holding a weapon: the left button fires (held down = automatic), unless an item lies
+        // in the aim, which a click picks up first.
+        fp.fire_cd = (fp.fire_cd - dt).max(0.0);
+        if mouse.pressed(MouseButton::Left)
+            && fp.aimed.is_none()
+            && fp.fire_cd <= 0.0
+            && let Some(w) = me.and_then(|s| s.hand).and_then(|k| content.item(k).weapon)
+        {
+            net.command(GameCommand::Fire { dir: aim.to_array() });
+            fp.fire_cd = w.cooldown;
         }
         if mouse.just_pressed(MouseButton::Right)
             && let Some(item) = me.and_then(|s| s.hand)

@@ -468,7 +468,10 @@ fn items_lie_around_the_base_and_can_be_picked_up_held_and_thrown() {
     let stick = stick(&sim);
     let content = sim.content.clone();
     let per_player = content.item(stick).scatter as usize;
-    assert!(sim.piles.len() >= per_player && sim.piles.len() <= 2 * per_player, "sticks around both bases");
+    let sticks = sim.piles.values().filter(|p| p.items.items.get(stick) > 0).count();
+    assert!((per_player..=2 * per_player).contains(&sticks), "sticks around both bases");
+    let rifle = sim.content.item_kind("rifle").unwrap();
+    assert!(sim.piles.values().any(|p| p.items.items.get(rifle) > 0), "a rifle lies near a base");
     assert!(sim.player(0).unwrap().bag.items.is_empty());
 
     // Nothing works without a walking avatar.
@@ -773,4 +776,64 @@ fn a_colony_ship_costs_its_cargo_on_top() {
     let def = sim.content.unit(sim.content.unit_kind("colony_ship").unwrap());
     assert!(def.price().get(0) > def.cost.amounts.get(0), "cargo is part of the price");
     assert_eq!(def.price().get(0), def.cost.amounts.get(0) + def.cargo.amounts.get(0));
+}
+
+#[test]
+fn a_held_rifle_hits_the_first_enemy_on_the_line() {
+    let mut sim = new_sim(2);
+    let (planet, _) = home(&sim, 0);
+    let r = sim.system.planets[planet as usize].radius;
+    let rifle = sim.content.item_kind("rifle").unwrap();
+    let w = sim.content.item(rifle).weapon.unwrap();
+    sim.command(0, GameCommand::EnterFirstPerson { planet });
+    let me = sim.player(0).unwrap().avatar.unwrap();
+    let Loc::Ground { dir: here, .. } = sim.units[&me].loc else { panic!() };
+    let feet = sim.world_pos(Loc::Ground { planet, dir: here });
+    // An enemy trooper 20 m away, and a second one behind it.
+    let ahead = geo::offset(here, 0.3, 20.0 / r);
+    let behind = geo::offset(here, 0.3, 26.0 / r);
+    let near = ground_unit(&mut sim, 1, "trooper", planet, ahead);
+    let far = ground_unit(&mut sim, 1, "trooper", planet, behind);
+    let aim_at = |sim: &Sim, id: EntityId| {
+        let b = sim.body(id).unwrap();
+        let up = (b.pos - sim.system.planets[planet as usize].center).normalize();
+        (b.pos + up * b.radius * 0.7 - (feet + here * EYE_HEIGHT)).normalize().to_array()
+    };
+    let (hp_near, hp_far) = (sim.units[&near].hp, sim.units[&far].hp);
+
+    // Nothing in the hand: no shot.
+    sim.command(0, GameCommand::Fire { dir: aim_at(&sim, near) });
+    assert_eq!(sim.units[&near].hp, hp_near);
+
+    sim.player_mut(0).unwrap().bag.items.add(rifle, MILLI as u64);
+    sim.command(0, GameCommand::Hold { item: Some(rifle) });
+    sim.command(0, GameCommand::Fire { dir: aim_at(&sim, near) });
+    assert!(sim.units[&near].hp < hp_near, "hit");
+    assert_eq!(sim.units[&far].hp, hp_far, "only the first one on the line");
+    let shot = sim.snapshot().shots;
+    assert!(shot.iter().any(|s| s.from == me && s.to == near), "a tracer for the client");
+
+    // The weapon needs its cooldown, then fires again.
+    let hp = sim.units[&near].hp;
+    sim.command(0, GameCommand::Fire { dir: aim_at(&sim, near) });
+    assert_eq!(sim.units[&near].hp, hp, "cooling down");
+    run(&mut sim, w.cooldown + 0.1);
+    sim.command(0, GameCommand::Fire { dir: aim_at(&sim, near) });
+    assert!(sim.units[&near].hp < hp);
+
+    // Aiming away misses; out of range misses; own units are never hit.
+    run(&mut sim, w.cooldown + 0.1);
+    let hp = sim.units[&near].hp;
+    sim.command(0, GameCommand::Fire { dir: (-Vec3::from_array(aim_at(&sim, near))).to_array() });
+    assert_eq!(sim.units[&near].hp, hp);
+    run(&mut sim, w.cooldown + 0.1);
+    let own = ground_unit(&mut sim, 0, "trooper", planet, geo::offset(here, 2.5, 10.0 / r));
+    let own_hp = sim.units[&own].hp;
+    sim.command(0, GameCommand::Fire { dir: aim_at(&sim, own) });
+    assert_eq!(sim.units[&own].hp, own_hp);
+    run(&mut sim, w.cooldown + 0.1);
+    let distant = ground_unit(&mut sim, 1, "trooper", planet, geo::offset(here, 1.0, (w.range + 30.0) / r));
+    let distant_hp = sim.units[&distant].hp;
+    sim.command(0, GameCommand::Fire { dir: aim_at(&sim, distant) });
+    assert_eq!(sim.units[&distant].hp, distant_hp, "out of range");
 }

@@ -42,6 +42,8 @@ pub const DISEMBARK_HEIGHT: f32 = 22.0;
 pub const PARK_HEIGHT: f32 = 1.6;
 /// How close the avatar must stand to a pile to pick it up (m); the client aims a bit shorter.
 pub const PICKUP_RANGE: f32 = 4.5;
+/// Height of the avatar's eyes above its feet (m): where shots start. The client uses the same.
+pub const EYE_HEIGHT: f32 = 1.7;
 /// How close to a storage building's edge the avatar must stand to use it (m).
 pub const STORE_RANGE: f32 = 5.0;
 /// Farthest a thrown item lands from the avatar (m).
@@ -147,6 +149,8 @@ pub struct PlayerState {
     pub bag: Inventory,
     /// The item held in the hand (the bag contains it).
     pub hand: Option<ItemKind>,
+    /// Seconds until the held weapon can fire again.
+    pub fire_cooldown: f32,
     /// Income and mining multiplier (1 for everyone but the Insane computer opponent).
     pub bonus: f32,
 }
@@ -328,6 +332,7 @@ impl Sim {
                 piloting: false,
                 bag: Inventory::with_capacity(content.avatar_kind().map_or(0, |k| content.unit(k).bag)),
                 hand: None,
+                fire_cooldown: 0.0,
                 bonus: p.bonus.max(0.0),
             });
             sim.stats.insert(p.id, base.clone());
@@ -663,6 +668,7 @@ impl Sim {
             GameCommand::Pickup { pile } => self.pickup(player, pile),
             GameCommand::Drop { item, amount, dir } => self.drop_item(player, item, amount, dir),
             GameCommand::Hold { item } => self.hold(player, item),
+            GameCommand::Fire { dir } => self.fire_held(player, dir),
             GameCommand::Deposit { building, item, amount } => self.store_move(player, building, item, amount, true),
             GameCommand::Withdraw { building, item, amount } => self.store_move(player, building, item, amount, false),
             GameCommand::Board => self.board(player),
@@ -982,6 +988,43 @@ impl Sim {
         self.spawn_pile(planet, spot, pile);
     }
 
+    /// The weapon in the hand fires along `dir`, a world direction from the eyes: the first
+    /// enemy on the line within range takes the hit at once (same damage rules as every weapon).
+    fn fire_held(&mut self, player: PlayerId, dir: [f32; 3]) {
+        let Some((planet, up, feet)) = self.avatar_spot(player) else { return };
+        let Some(aim) = vec(dir).map(Vec3::normalize) else { return };
+        let Some(p) = self.player(player) else { return };
+        let Some(weapon) = p.hand.and_then(|k| self.content.item(k).weapon) else { return };
+        let Some(me) = p.avatar else { return };
+        if p.fire_cooldown > 0.0 || p.piloting {
+            return;
+        }
+        let eye = feet + up * EYE_HEIGHT;
+        let centre_of = |b: &Body| {
+            if b.space {
+                b.pos
+            } else {
+                // The middle of a standing thing, not its feet.
+                b.pos + (b.pos - self.system.planets[b.planet as usize].center).normalize_or_zero() * b.radius * 0.7
+            }
+        };
+        let hit = self
+            .units
+            .keys()
+            .chain(self.buildings.keys())
+            .filter_map(|id| self.body(*id))
+            .filter(|b| b.owner != player && b.targetable_by(player) && can_hit(&weapon, Some(planet), b))
+            .filter_map(|b| geo::ray_sphere(eye, aim, centre_of(&b), b.radius).filter(|t| *t <= weapon.range).map(|t| (t, b.id)))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some(p) = self.player_mut(player) {
+            p.fire_cooldown = weapon.cooldown;
+        }
+        if let Some((_, target)) = hit {
+            self.shots.push(Shot { from: me, to: target });
+            self.apply_hits(&[Hit { target, damage: weapon.damage, kind: weapon.kind }]);
+        }
+    }
+
     /// Holds an item of the bag in the hand (`None` empties the hand).
     fn hold(&mut self, player: PlayerId, item: Option<ItemKind>) {
         if self.avatar_spot(player).is_none() {
@@ -1135,6 +1178,9 @@ impl Sim {
     pub fn step(&mut self) {
         self.tick += 1;
         let dt = TICK_DT;
+        for p in &mut self.players {
+            p.fire_cooldown = (p.fire_cooldown - dt).max(0.0);
+        }
         self.economy(dt);
         self.training(dt);
         self.research(dt);

@@ -572,6 +572,12 @@ impl ContentDb {
                 return Err(format!("duplicate tech id {}", t.id));
             }
         }
+        for i in &items {
+            check_weapon(&i.id, &i.weapon)?;
+            if i.weapon.is_some() && i.portable.is_none() {
+                return Err(format!("item {}: a weapon must be portable so that it can be held", i.id));
+            }
+        }
         for r in Res::ALL {
             let row = items.get(r.item() as usize);
             if !row.is_some_and(|i| i.id == r.label().to_lowercase() && i.resource.is_some()) {
