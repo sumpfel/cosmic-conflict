@@ -178,6 +178,7 @@ impl Server {
         // Room for the host next to the bots.
         let wanted = (server.bots.len() + 1).min(MatchSettings::MAX_PLAYERS as usize) as u8;
         server.settings.max_players = server.settings.max_players.max(wanted).clamp(1, MatchSettings::MAX_PLAYERS);
+        server.settings.fix_planets();
         server
     }
 
@@ -208,6 +209,7 @@ impl Server {
         let total = (self.members().count().max(1) + self.bots.len()) as u8;
         if self.settings.max_players < total {
             self.settings.max_players = total.min(MatchSettings::MAX_PLAYERS);
+            self.settings.fix_planets();
         }
     }
 
@@ -296,7 +298,7 @@ impl Server {
                 humans: self.members().count() as u8,
                 bots: self.bots.len() as u8,
                 max_players: self.settings.max_players,
-                size: self.settings.size,
+                planets: self.settings.planets,
                 in_match: !matches!(self.phase, Phase::Lobby),
             };
             let _ = sock.send_to(&info.encode_reply(), from);
@@ -463,6 +465,7 @@ impl Server {
                 }
                 let humans = self.members().count() as u8;
                 s.max_players = s.max_players.clamp(humans.max(1), MatchSettings::MAX_PLAYERS);
+                s.fix_planets();
                 // Fewer seats: bots leave first.
                 self.bots.truncate((s.max_players - humans.max(1)) as usize);
                 self.settings = s;

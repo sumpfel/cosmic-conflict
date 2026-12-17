@@ -12,12 +12,13 @@
 ## 1. The star system
 
 - A sun in the centre; one home planet per player on a ring around it; neutral planets in
-  between. The system is **rotationally symmetric**: neutral planets are generated for one
-  sector and copied into every sector, so all players get the same neighbourhood.
+  between. The neutral planets that split evenly are generated for one sector and copied into
+  every sector, so all players get the same neighbourhood; the leftovers (when the count does
+  not divide by the players) go wherever they fit, not symmetric.
 - Generated deterministically from the match seed on the server and every client
   (`cc_core::system`); the clients report a hash after loading.
-- Sizes: Small / Medium / Large / Huge = 1–2 / 2–3 / 3–5 / 4–6 neutral planets per player; the
-  seed picks the count. Every home is Terran, in the habitable zone.
+- The host picks the planet count, homes included: at least one per player (every player gets a
+  home), at most 40 (`MatchSettings::MAX_PLANETS`). Every home is Terran, in the habitable zone.
 - A neutral's type follows its distance from the sun (t = distance / home ring): Volcanic or
   Barren (t < 0.7), Desert or Toxic (< 0.9), Terran, Jungle or Desert (< 1.2), Ice or Barren
   (< 1.5), then gas and ice giants (radius 80–115 m, 55 % with rings; Ice / Barren 10 %).

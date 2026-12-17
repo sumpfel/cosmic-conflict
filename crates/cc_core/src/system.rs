@@ -1,8 +1,9 @@
 //! Deterministic star-system generation.
 //!
 //! A sun sits at the origin. Every player gets an identical **home planet** (Terran, in the
-//! habitable zone) on a ring around it; a random number of neutral planets is generated for one
-//! sector and rotated into every other sector, so the system is rotationally symmetric and fair.
+//! habitable zone) on a ring around it. The host picks the planet count: the neutral planets that
+//! split evenly are generated for one sector and rotated into every other sector (symmetric and
+//! fair); the leftovers go wherever they fit.
 //! A neutral's type follows its distance from the sun (`Biome::for_distance`): lava and rock
 //! close in, deserts and toxic worlds, temperate worlds, ice, then gas and ice giants (some
 //! ringed). Every type has gameplay pros and cons (`Biome::traits`). Resource deposits cover the **whole globe**
@@ -358,9 +359,31 @@ fn deposit_pattern(rng: &mut Rng, radius: f32, weights: [f32; 3], abundance: f32
     out
 }
 
-/// Generates the star system for `players` players (at least one).
+/// A neutral planet's position, size and type at orbit `t` (times the home ring) and angle `ang`.
+fn neutral_spot(r: &mut Rng, ring: f32, t: f32, ang: f32) -> (Vec3, f32, Biome) {
+    let dist = ring * t;
+    let y = r.range(-70.0, 70.0);
+    let biome = Biome::for_distance(t, r.f32());
+    let radius = if biome.is_giant() { r.range(80.0, 115.0) } else { r.range(26.0, 52.0) };
+    (Vec3::new(libm::cosf(ang) * dist, y, libm::sinf(ang) * dist), radius, biome)
+}
+
+/// Rings, seed and deposits of a neutral planet that found its spot.
+fn neutral(r: &mut Rng, center: Vec3, radius: f32, biome: Biome, abundance: f32) -> Template {
+    let rings = r.chance(match biome {
+        Biome::GasGiant | Biome::IceGiant => 0.55,
+        Biome::Ice | Biome::Barren => 0.1,
+        _ => 0.0,
+    });
+    let deposits = deposit_pattern(r, radius, biome.traits().deposits, abundance * 1.3, false);
+    Template { center, radius, biome, rings, seed: r.next_u64(), deposits }
+}
+
+/// Generates the star system for `players` players (at least one) with `settings.planets`
+/// planets (at least one per player).
 pub fn generate(settings: &MatchSettings, players: usize) -> StarSystem {
     let p = players.max(1);
+    let total = (settings.planets as usize).max(p);
     let root = Rng::new(settings.seed);
     let abundance = settings.abundance.factor();
     let ring = 520.0 + 110.0 * p as f32;
@@ -380,22 +403,18 @@ pub fn generate(settings: &MatchSettings, players: usize) -> StarSystem {
     let home_deposits = deposit_pattern(&mut hr, HOME_RADIUS, [0.5, 0.3, 0.2], abundance, true);
     let home_seed = hr.next_u64();
 
-    // Neutral planets for sector 0: a random count, spread from close to the sun out to the
-    // giants' zone (one distance band each, so every system has inner and outer worlds).
+    // Neutral planets for sector 0: as many as split evenly between the players, spread from
+    // close to the sun out to the giants' zone (one distance band each, so every system has
+    // inner and outer worlds).
     let mut tr = root.fork(3);
     let mut templates: Vec<Template> = Vec::new();
-    let (lo, hi) = settings.size.neutrals_per_player();
-    let count = tr.range_u32(lo as u32, hi as u32 + 1) as usize;
+    let count = (total - p) / p;
     for band in 0..count {
         for _ in 0..80 {
             let t = 0.45 + 1.55 * (band as f32 + tr.f32()) / count as f32;
-            let dist = ring * t;
             let ang = rot + sector * tr.range(0.22, 0.78) + if p == 1 { tr.range(0.0, TAU) } else { 0.0 };
-            let y = tr.range(-70.0, 70.0);
-            let biome = Biome::for_distance(t, tr.f32());
-            let radius = if biome.is_giant() { tr.range(80.0, 115.0) } else { tr.range(26.0, 52.0) };
-            let center = Vec3::new(libm::cosf(ang) * dist, y, libm::sinf(ang) * dist);
-            if dist - radius < SUN_RADIUS * 2.2 {
+            let (center, radius, biome) = neutral_spot(&mut tr, ring, t, ang);
+            if ring * t - radius < SUN_RADIUS * 2.2 {
                 continue;
             }
             // Keep clear of every home, every other neutral and their rotated copies.
@@ -420,17 +439,38 @@ pub fn generate(settings: &MatchSettings, players: usize) -> StarSystem {
             if !ok {
                 continue;
             }
-            let rings = tr.chance(match biome {
-                Biome::GasGiant | Biome::IceGiant => 0.55,
-                Biome::Ice | Biome::Barren => 0.1,
-                _ => 0.0,
-            });
-            let deposits = deposit_pattern(&mut tr, radius, biome.traits().deposits, abundance * 1.3, false);
-            templates.push(Template { center, radius, biome, rings, seed: tr.next_u64(), deposits });
+            templates.push(neutral(&mut tr, center, radius, biome, abundance));
             break;
         }
     }
 
+    // The rest (the count does not split evenly, or a sector was too crowded) goes wherever
+    // it fits, not symmetric. Crowded systems push the search further out.
+    let mut taken: Vec<(Vec3, f32)> = (0..p).map(|s| (geo::rot_y(sector * s as f32) * home_center, HOME_RADIUS + 30.0)).collect();
+    for s in 0..p {
+        taken.extend(templates.iter().map(|t| (geo::rot_y(sector * s as f32) * t.center, t.radius)));
+    }
+    let mut er = root.fork(4);
+    let mut extras: Vec<Template> = Vec::new();
+    for attempt in 0..20_000 {
+        if taken.len() >= total {
+            break;
+        }
+        let t = er.range(0.45, 2.0 + attempt as f32 / 4000.0);
+        let ang = er.range(0.0, TAU);
+        let (center, radius, biome) = neutral_spot(&mut er, ring, t, ang);
+        if ring * t - radius < SUN_RADIUS * 2.2 || taken.iter().any(|(c, r)| c.distance(center) < r + radius + 110.0) {
+            continue;
+        }
+        taken.push((center, radius));
+        extras.push(neutral(&mut er, center, radius, biome, abundance));
+    }
+
+    // One name per planet; past the list they come round again as "… II".
+    let name = |id: u16| {
+        let n = names[id as usize % names.len()];
+        if (id as usize) < names.len() { n.to_string() } else { format!("{n} II") }
+    };
     let mut planets = Vec::new();
     let mut deposits = Vec::new();
     let add_deposits = |planet: u16, q: Quat, list: &[(Vec3, Res, f32)], deposits: &mut Vec<Deposit>| {
@@ -448,7 +488,7 @@ pub fn generate(settings: &MatchSettings, players: usize) -> StarSystem {
         let id = planets.len() as u16;
         planets.push(Planet {
             id,
-            name: names[s % names.len()].to_string(),
+            name: name(id),
             center,
             radius: HOME_RADIUS,
             biome: Biome::Terran,
@@ -460,25 +500,26 @@ pub fn generate(settings: &MatchSettings, players: usize) -> StarSystem {
         });
         add_deposits(id, Quat::from_rotation_arc(Vec3::Y, start_dir), &home_deposits, &mut deposits);
     }
-    for s in 0..p {
-        let q = geo::rot_y(sector * s as f32);
-        for t in &templates {
-            let id = planets.len() as u16;
-            planets.push(Planet {
-                id,
-                name: names[(p + id as usize) % names.len()].to_string(),
-                center: q * t.center,
-                radius: t.radius,
-                biome: t.biome,
-                seed: t.seed,
-                home: None,
-                start_dir: Vec3::Y,
-                // A giant's "ground" is a calm cloud deck.
-                relief: t.radius * if t.biome.is_giant() { 0.004 } else { 0.045 },
-                rings: t.rings,
-            });
-            add_deposits(id, q, &t.deposits, &mut deposits);
-        }
+    // Every sector's copy of the templates, then the leftovers as they are.
+    let neutrals = (0..p)
+        .flat_map(|s| templates.iter().map(move |t| (geo::rot_y(sector * s as f32), t)))
+        .chain(extras.iter().map(|t| (Quat::IDENTITY, t)));
+    for (q, t) in neutrals {
+        let id = planets.len() as u16;
+        planets.push(Planet {
+            id,
+            name: name(id),
+            center: q * t.center,
+            radius: t.radius,
+            biome: t.biome,
+            seed: t.seed,
+            home: None,
+            start_dir: Vec3::Y,
+            // A giant's "ground" is a calm cloud deck.
+            relief: t.radius * if t.biome.is_giant() { 0.004 } else { 0.045 },
+            rings: t.rings,
+        });
+        add_deposits(id, q, &t.deposits, &mut deposits);
     }
 
     let mut h = FNV_OFFSET;
@@ -500,26 +541,26 @@ pub fn generate(settings: &MatchSettings, players: usize) -> StarSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::SystemSize;
-
-    fn settings(seed: u64, size: SystemSize) -> MatchSettings {
-        MatchSettings { seed, size, ..Default::default() }
+    fn settings(seed: u64, planets: u8) -> MatchSettings {
+        MatchSettings { seed, planets, ..Default::default() }
     }
 
     #[test]
     fn deterministic() {
-        let a = generate(&settings(5, SystemSize::Medium), 3);
-        let b = generate(&settings(5, SystemSize::Medium), 3);
+        let a = generate(&settings(5, 9), 3);
+        let b = generate(&settings(5, 9), 3);
         assert_eq!(a.hash, b.hash);
-        let c = generate(&settings(6, SystemSize::Medium), 3);
+        let c = generate(&settings(6, 9), 3);
         assert_ne!(a.hash, c.hash);
     }
 
     #[test]
     fn every_player_has_a_home_with_resources_all_over() {
         for players in 1..=8 {
-            for size in SystemSize::ALL {
-                let sys = generate(&settings(42 + players as u64, size), players);
+            for planets in [1, players as u8 + 1, 3 * players as u8, MatchSettings::MAX_PLANETS] {
+                let sys = generate(&settings(42 + players as u64, planets), players);
+                // Exactly the host's count, never fewer than one per player.
+                assert_eq!(sys.planets.len(), (planets as usize).max(players), "{players} players, {planets} planets");
                 for slot in 0..players as u8 {
                     let home = sys.home_of(slot).expect("home planet");
                     let deps: Vec<_> = sys.deposits.iter().filter(|d| d.planet == home.id).collect();
@@ -536,10 +577,6 @@ mod tests {
                     // The start faces the sun.
                     assert!(home.start_dir.dot(-home.center.normalize()) > 0.5);
                 }
-                let (lo, hi) = size.neutrals_per_player();
-                let neutrals = sys.planets.len() - players;
-                assert_eq!(neutrals % players, 0, "symmetric");
-                assert!(neutrals / players <= hi && neutrals / players + 1 >= lo, "{players} {size:?}: {neutrals}");
             }
         }
     }
@@ -547,8 +584,8 @@ mod tests {
     #[test]
     fn planets_do_not_overlap() {
         for seed in 0..30 {
-            for players in [2, 4, 8] {
-                let sys = generate(&settings(seed, SystemSize::Large), players);
+            for (players, planets) in [(1, 40), (2, 9), (2, 40), (3, 8), (4, 40), (8, 40)] {
+                let sys = generate(&settings(seed, planets), players);
                 for a in &sys.planets {
                     assert!(a.center.length() - a.radius > SUN_RADIUS * 1.5, "planet in the sun");
                     for b in &sys.planets {
@@ -563,7 +600,7 @@ mod tests {
 
     #[test]
     fn homes_are_identical() {
-        let sys = generate(&settings(9, SystemSize::Small), 4);
+        let sys = generate(&settings(9, 8), 4);
         let count = |slot: u8| {
             let id = sys.home_of(slot).unwrap().id;
             let mut c = [0usize; 3];
@@ -583,11 +620,9 @@ mod tests {
     #[test]
     fn planet_types_follow_the_distance_from_the_sun() {
         let mut counts = std::collections::HashMap::new();
-        let mut neutral_counts = std::collections::HashSet::new();
         for seed in 0..60 {
-            let sys = generate(&settings(seed, SystemSize::Large), 2);
+            let sys = generate(&settings(seed, 10), 2);
             let ring = sys.planets[0].center.length();
-            neutral_counts.insert(sys.planets.len());
             for p in &sys.planets {
                 if p.home.is_some() {
                     assert_eq!(p.biome, Biome::Terran);
@@ -605,11 +640,10 @@ mod tests {
                 assert!(!p.rings || matches!(p.biome, Biome::GasGiant | Biome::IceGiant | Biome::Ice | Biome::Barren));
             }
         }
-        // Every type shows up, and the planet count varies between seeds.
+        // Every type shows up.
         assert_eq!(counts.len(), Biome::ALL.len(), "{counts:?}");
-        assert!(neutral_counts.len() > 1);
         // Giants hold no metal; Terran is the best place to live.
-        let sys = generate(&settings(3, SystemSize::Huge), 2);
+        let sys = generate(&settings(3, 12), 2);
         for g in sys.planets.iter().filter(|p| p.biome.is_giant()) {
             assert!(sys.deposits.iter().all(|d| d.planet != g.id || d.kind != Res::Metal));
         }

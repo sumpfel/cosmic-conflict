@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-12-15 (session 3e: website main page — logo, signpost, footer template, responsive fixes)._
+_Last updated: 2026-12-17 (host picks the planet count)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -373,6 +373,18 @@ Network sends are not timed. Client FPS with 8 players: not measured yet.
   `sec-head`, hangar), a flex figcaption with `<kbd>` keys, `g-5` rows wider than the container,
   team-card links that did not wrap, and long one-word headings ("Entwicklung",
   "Systemanforderungen.") on small phones.
+
+## Session 5 (2026-12-17) — host picks the planet count
+
+- The **Size** setting is gone: the host sets the **Planets** slider (homes included, at least
+  one per seat, at most 40) in the skirmish / host setup and the lobby; the server raises it to
+  the seats (`MatchSettings::fix_planets`). The lobby and setup show "N planets" and "P home
+  worlds, M neutral (k near each player, r placed at random)".
+- Generation: `(planets − players) / players` neutrals per sector stay symmetric; the remainder
+  (and any planet a crowded sector could not fit) is placed anywhere free, pushing outwards when
+  crowded. Tests check the exact count for 1–8 players up to 40 planets, no overlaps.
+- Planet names past the 32 in the list repeat as "… II". Protocol v8, `CC_PLANETS` for autostart,
+  arena `--planets`.
 
 ## Roadmap
 

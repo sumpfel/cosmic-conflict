@@ -424,19 +424,14 @@ pub fn dev_autostart(
             if let (Some(me), Some(state)) = (net.me, lobby.state.as_ref())
                 && state.host == me
             {
-                use cc_core::settings::{BotConfig, BotDifficulty, BotStyle, StartResources, SystemSize};
+                use cc_core::settings::{BotConfig, BotDifficulty, BotStyle, StartResources};
                 let seed = std::env::var("CC_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(77);
-                let size = match std::env::var("CC_SIZE").as_deref() {
-                    Ok("small") => SystemSize::Small,
-                    Ok("large") => SystemSize::Large,
-                    Ok("huge") => SystemSize::Huge,
-                    _ => SystemSize::Medium,
-                };
+                let planets = std::env::var("CC_PLANETS").ok().and_then(|s| s.parse().ok()).unwrap_or(24);
                 let start = match std::env::var("CC_START").as_deref() {
                     Ok("high") => StartResources::High,
                     _ => StartResources::Normal,
                 };
-                let s = cc_core::settings::MatchSettings { seed, size, start, max_players: 8, ..state.settings.clone() };
+                let s = cc_core::settings::MatchSettings { seed, planets, start, max_players: 8, ..state.settings.clone() };
                 net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
                 let bots: usize = std::env::var("CC_BOTS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
                 if bots > 0 {

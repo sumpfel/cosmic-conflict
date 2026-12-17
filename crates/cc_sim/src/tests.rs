@@ -512,7 +512,7 @@ fn personal_ship_boards_flies_lands_and_is_lost() {
 fn a_habitat_on_a_gas_giant_houses_fewer_than_at_home() {
     let (settings, sys, giant) = (0..50)
         .find_map(|seed| {
-            let settings = MatchSettings { seed, size: cc_core::settings::SystemSize::Huge, ..Default::default() };
+            let settings = MatchSettings { seed, planets: 7, ..Default::default() };
             let sys = system::generate(&settings, 1);
             let giant = sys.planets.iter().find(|p| p.biome == system::Biome::GasGiant)?.id;
             Some((settings, Arc::new(sys), giant))

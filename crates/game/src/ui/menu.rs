@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use cc_core::PLAYER_COLORS;
-use cc_core::settings::{Abundance, BotConfig, BotDifficulty, BotStyle, MatchSettings, StartResources, SystemSize};
+use cc_core::settings::{Abundance, BotConfig, BotDifficulty, BotStyle, MatchSettings, StartResources};
 use cc_protocol::{ClientMsg, LobbyCmd, LobbyState};
 use egui::{Align, Align2, Color32, FontId, Layout, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
 
@@ -402,7 +402,7 @@ fn random_bots(max: usize) -> Vec<BotConfig> {
 }
 
 fn randomize_system(s: &mut HostSetup) {
-    s.size = pick(&SystemSize::ALL);
+    s.planets = rand::random_range(4..=24);
     s.abundance = pick(&Abundance::ALL);
     s.start = pick(&StartResources::ALL);
     s.seed = random_seed();
@@ -746,16 +746,9 @@ fn grid_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 /// The star-system settings (both the setup screen and the lobby). Returns true on a change.
-fn system_settings(ui: &mut egui::Ui, s: &mut HostSetup, seed_text: &mut String, enabled: bool, seats: Option<(&mut u8, u8)>) -> bool {
+fn system_settings(ui: &mut egui::Ui, s: &mut HostSetup, seed_text: &mut String, enabled: bool, seats: Option<(&mut u8, u8)>, min_planets: u8) -> bool {
     let mut changed = false;
     egui::Grid::new("system_settings").num_columns(3).spacing([12.0, 10.0]).show(ui, |ui| {
-        grid_label(ui, "Size");
-        changed |= choice(ui, &mut s.size, &SystemSize::ALL, SystemSize::label, enabled);
-        if enabled && theme::dice(ui, "Random size") {
-            s.size = pick(&SystemSize::ALL);
-            changed = true;
-        }
-        ui.end_row();
         if let Some((seats, min)) = seats {
             grid_label(ui, "Seats").on_hover_text("Players in the match, humans and bots (bots give their seat to joining friends)");
             ui.add_enabled_ui(enabled, |ui| {
@@ -766,7 +759,20 @@ fn system_settings(ui: &mut egui::Ui, s: &mut HostSetup, seed_text: &mut String,
                 changed = true;
             }
             ui.end_row();
+            // Every seat needs a home planet.
+            s.planets = s.planets.max(*seats);
         }
+        let min_planets = min_planets.clamp(1, MatchSettings::MAX_PLANETS);
+        grid_label(ui, "Planets").on_hover_text("Planets in the system, home worlds included: at least one per player");
+        ui.add_enabled_ui(enabled, |ui| {
+            s.planets = s.planets.max(min_planets);
+            changed |= ui.add(egui::Slider::new(&mut s.planets, min_planets..=MatchSettings::MAX_PLANETS)).changed();
+        });
+        if enabled && theme::dice(ui, "Random number of planets") {
+            s.planets = rand::random_range(min_planets.max(4)..=24.max(min_planets));
+            changed = true;
+        }
+        ui.end_row();
         grid_label(ui, "Resources").on_hover_text("How much every deposit holds");
         changed |= choice(ui, &mut s.abundance, &Abundance::ALL, Abundance::label, enabled);
         if enabled && theme::dice(ui, "Random resources") {
@@ -781,7 +787,7 @@ fn system_settings(ui: &mut egui::Ui, s: &mut HostSetup, seed_text: &mut String,
             changed = true;
         }
         ui.end_row();
-        grid_label(ui, "Seed").on_hover_text("The same seed and size always give the same star system");
+        grid_label(ui, "Seed").on_hover_text("The same seed and planet count always give the same star system");
         ui.horizontal(|ui| {
             let id = egui::Id::new("seed_text");
             if seed_text.parse::<u64>().ok() != Some(s.seed) && !ui.memory(|m| m.has_focus(id)) {
@@ -849,14 +855,9 @@ fn setup_screen(
                 // --- Star system ---
                 panel(ui, col, 0.0, |ui| {
                     theme::section(ui, "01", "Star system");
-                    let size_hint = match settings.host.size {
-                        SystemSize::Small => "One neutral planet per player — fast, early fights.",
-                        SystemSize::Medium => "Two neutral planets per player.",
-                        SystemSize::Large => "Three neutral planets per player — room to expand.",
-                        SystemSize::Huge => "Four neutral planets per player — long games, big empires.",
-                    };
+                    let players = if skirmish { 1 + settings.host.bots.len() } else { settings.host.seats.max(1 + settings.host.bots.len() as u8) as usize };
+                    let planets = settings.host.planets.max(players as u8);
                     ui.horizontal_top(|ui| {
-                        let players = if skirmish { 1 + settings.host.bots.len() } else { settings.host.seats.max(1 + settings.host.bots.len() as u8) as usize };
                         let mut colors = vec![host_color];
                         colors.extend(predicted_bot_colors(host_color, settings.host.bots.len()));
                         let ms = settings.host.match_settings(players as u8);
@@ -864,8 +865,8 @@ fn setup_screen(
                         ui.add_space(14.0);
                         ui.vertical(|ui| {
                             ui.add_space(16.0);
-                            ui.label(strong(settings.host.size.label(), 20.0));
-                            ui.label(RichText::new(size_hint).color(PAPER));
+                            ui.label(strong(format!("{planets} planets"), 20.0));
+                            ui.label(RichText::new(planets_hint(planets, players)).color(PAPER));
                             ui.add_space(8.0);
                             ui.label(RichText::new("Rings mark the home worlds in their player's colour. Hover a planet for details.").small().color(DIM));
                         });
@@ -875,7 +876,7 @@ fn setup_screen(
                     let host = &mut settings.host;
                     let mut seats = host.seats.max(min_seats);
                     let seats_ref = if skirmish { None } else { Some((&mut seats, min_seats)) };
-                    if system_settings(ui, host, &mut state.seed_text, true, seats_ref) {
+                    if system_settings(ui, host, &mut state.seed_text, true, seats_ref, players as u8) {
                         save = true;
                     }
                     if !skirmish {
@@ -1081,7 +1082,7 @@ fn join_screen(ctx: &egui::Context, settings: &mut Settings, net: &mut Net, lan:
                         let bots = if i.bots > 0 { format!(" + {} bot{}", i.bots, if i.bots == 1 { "" } else { "s" }) } else { String::new() };
                         ui.label(mono(format!("{}{} / {}", i.humans, bots, i.max_players), 14.0))
                             .on_hover_text("Humans + computer opponents of all seats (a bot gives its seat to you)");
-                        ui.label(i.size.label());
+                        ui.label(format!("{} planets", i.planets));
                         let (status, color) = if !compatible {
                             ("other version", BAD)
                         } else if i.in_match {
@@ -1318,16 +1319,17 @@ fn lobby_screen(
                         ui.add_space(14.0);
                         ui.vertical(|ui| {
                             ui.add_space(16.0);
-                            ui.label(strong(ls.settings.size.label(), 20.0));
+                            ui.label(strong(format!("{} planets", ls.settings.planets.max(players as u8)), 20.0));
                             summary(ui, ls);
                             if is_host {
                                 ui.add_space(10.0);
                                 ui.horizontal(|ui| {
-                                    let tip = "Random size, resources, start stock and seed";
+                                    let tip = "Random planet count, resources, start stock and seed";
                                     if theme::dice(ui, tip) | theme::button(ui, "Randomize the system", 0.0, 30.0).on_hover_text(tip).clicked() {
                                         let mut setup = settings.host.clone();
                                         randomize_system(&mut setup);
-                                        let s = MatchSettings { seed: setup.seed, max_players: ls.settings.max_players, size: setup.size, abundance: setup.abundance, start: setup.start };
+                                        let mut s = MatchSettings { seed: setup.seed, max_players: ls.settings.max_players, planets: setup.planets, abundance: setup.abundance, start: setup.start };
+                                        s.fix_planets();
                                         net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
                                     }
                                 });
@@ -1335,14 +1337,15 @@ fn lobby_screen(
                         });
                     });
                     ui.add_space(12.0);
-                    let mut setup = HostSetup { size: ls.settings.size, abundance: ls.settings.abundance, start: ls.settings.start, seed: ls.settings.seed, ..settings.host.clone() };
+                    let mut setup = HostSetup { planets: ls.settings.planets, abundance: ls.settings.abundance, start: ls.settings.start, seed: ls.settings.seed, ..settings.host.clone() };
                     let mut seats = ls.settings.max_players;
                     let min = ls.players.iter().filter(|p| p.bot.is_none()).count() as u8;
                     let seats_ref = (!hosted.skirmish).then_some((&mut seats, min.max(1)));
-                    if system_settings(ui, &mut setup, &mut state.seed_text, is_host, seats_ref) && is_host {
-                        let s = MatchSettings { seed: setup.seed, max_players: seats, size: setup.size, abundance: setup.abundance, start: setup.start };
+                    let min_planets = (ls.players.len() as u8).max(ls.settings.max_players);
+                    if system_settings(ui, &mut setup, &mut state.seed_text, is_host, seats_ref, min_planets) && is_host {
+                        let s = MatchSettings { seed: setup.seed, max_players: seats, planets: setup.planets, abundance: setup.abundance, start: setup.start };
                         net.send(ClientMsg::Lobby(LobbyCmd::Settings(s)));
-                        settings.host.size = setup.size;
+                        settings.host.planets = setup.planets;
                         settings.host.abundance = setup.abundance;
                         settings.host.start = setup.start;
                         settings.host.seed = setup.seed;
@@ -1385,6 +1388,22 @@ fn lobby_screen(
 }
 
 /// One line about the match about to start.
+/// "4 home worlds, 8 neutral (2 near each player)."
+fn planets_hint(planets: u8, players: usize) -> String {
+    let neutral = (planets as usize).saturating_sub(players);
+    let each = neutral / players.max(1);
+    let rest = neutral % players.max(1);
+    let mut text = format!("{players} home world{}, {neutral} neutral", if players == 1 { "" } else { "s" });
+    if players > 1 && neutral > 0 {
+        text += &format!(" ({each} near each player");
+        if rest > 0 {
+            text += &format!(", {rest} placed at random");
+        }
+        text += ")";
+    }
+    text + "."
+}
+
 fn summary(ui: &mut egui::Ui, ls: &LobbyState) {
     let bots = ls.players.iter().filter(|p| p.bot.is_some()).count();
     let humans = ls.players.len() - bots;
@@ -1397,6 +1416,7 @@ fn summary(ui: &mut egui::Ui, ls: &LobbyState) {
         text += &format!(", {open} open seat{}", if open == 1 { "" } else { "s" });
     }
     ui.label(RichText::new(text).color(PAPER));
+    ui.label(RichText::new(planets_hint(ls.settings.planets.max(ls.players.len() as u8), ls.players.len())).small().color(DIM));
     if ls.players.len() < 2 {
         ui.label(RichText::new("Alone in the system: a sandbox without victory.").small().color(DIM));
     }

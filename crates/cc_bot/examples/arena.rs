@@ -1,7 +1,7 @@
 //! Bots against bots without graphics, for tuning:
 //!
 //! ```text
-//! cargo run --release -p cc_bot --example arena -- [--minutes 40] [--seed 7] [--size medium] brutal:rusher hard:turtle …
+//! cargo run --release -p cc_bot --example arena -- [--minutes 40] [--seed 7] [--planets 6] brutal:rusher hard:turtle …
 //! ```
 //!
 //! Prints every bot's state each minute and the winner.
@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use cc_bot::Bot;
 use cc_core::ContentDb;
-use cc_core::settings::{BotConfig, BotDifficulty, BotStyle, MatchSettings, SystemSize};
+use cc_core::settings::{BotConfig, BotDifficulty, BotStyle, MatchSettings};
 use cc_protocol::TICK_RATE;
 use cc_sim::{PlayerInit, Sim};
 
@@ -26,23 +26,22 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let mut minutes = 40.0f32;
     let mut seed = 7u64;
-    let mut size = SystemSize::Medium;
+    let mut planets = 0u8;
     let mut bots = Vec::new();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--minutes" => minutes = args.next().and_then(|x| x.parse().ok()).expect("minutes"),
             "--seed" => seed = args.next().and_then(|x| x.parse().ok()).expect("seed"),
-            "--size" => {
-                let s = args.next().expect("size");
-                size = SystemSize::ALL.into_iter().find(|x| x.label().eq_ignore_ascii_case(&s)).expect("size");
-            }
+            "--planets" => planets = args.next().and_then(|x| x.parse().ok()).expect("planets"),
             other => bots.push(parse_bot(other)),
         }
     }
     if bots.len() < 2 {
         bots = vec![parse_bot("brutal:balanced"), parse_bot("normal:balanced")];
     }
-    let settings = MatchSettings { seed, size, max_players: bots.len() as u8, ..Default::default() };
+    // Default: three planets per bot.
+    let planets = if planets == 0 { 3 * bots.len() as u8 } else { planets };
+    let settings = MatchSettings { seed, planets, max_players: bots.len() as u8, ..Default::default() };
     let content = Arc::new(ContentDb::embedded());
     let sys = Arc::new(cc_core::system::generate(&settings, bots.len()));
     let inits: Vec<PlayerInit> = bots

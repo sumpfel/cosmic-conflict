@@ -3,39 +3,6 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum SystemSize {
-    Small,
-    #[default]
-    Medium,
-    Large,
-    Huge,
-}
-
-impl SystemSize {
-    pub const ALL: [SystemSize; 4] = [SystemSize::Small, SystemSize::Medium, SystemSize::Large, SystemSize::Huge];
-
-    /// Fewest and most neutral planets per player; the seed picks the count in between (the
-    /// system is rotationally symmetric, so every player gets the same neighbourhood).
-    pub fn neutrals_per_player(self) -> (usize, usize) {
-        match self {
-            SystemSize::Small => (1, 2),
-            SystemSize::Medium => (2, 3),
-            SystemSize::Large => (3, 5),
-            SystemSize::Huge => (4, 6),
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            SystemSize::Small => "Small",
-            SystemSize::Medium => "Medium",
-            SystemSize::Large => "Large",
-            SystemSize::Huge => "Huge",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Abundance {
     Scarce,
     #[default]
@@ -96,13 +63,20 @@ impl StartResources {
 pub struct MatchSettings {
     pub seed: u64,
     pub max_players: u8,
-    pub size: SystemSize,
+    /// Planets in the system, homes included (never fewer than the players: every player gets one).
+    pub planets: u8,
     pub abundance: Abundance,
     pub start: StartResources,
 }
 
 impl MatchSettings {
     pub const MAX_PLAYERS: u8 = 8;
+    pub const MAX_PLANETS: u8 = 40;
+
+    /// Raises the planet count to the seats (every player needs a home) and caps it.
+    pub fn fix_planets(&mut self) {
+        self.planets = self.planets.clamp(self.max_players.max(1), Self::MAX_PLANETS);
+    }
 }
 
 impl Default for MatchSettings {
@@ -110,7 +84,7 @@ impl Default for MatchSettings {
         MatchSettings {
             seed: 1,
             max_players: 4,
-            size: SystemSize::default(),
+            planets: 12,
             abundance: Abundance::default(),
             start: StartResources::default(),
         }

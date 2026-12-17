@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use cc_core::settings::{Abundance, BotConfig, MatchSettings, StartResources, SystemSize};
+use cc_core::settings::{Abundance, BotConfig, MatchSettings, StartResources};
 use serde::{Deserialize, Serialize};
 
 #[derive(Resource, Clone, Debug, Serialize, Deserialize)]
@@ -34,7 +34,8 @@ pub struct Settings {
 pub struct HostSetup {
     /// Empty: "<name>'s game".
     pub server_name: String,
-    pub size: SystemSize,
+    /// Planets in the system, homes included.
+    pub planets: u8,
     pub abundance: Abundance,
     pub start: StartResources,
     /// Seats (humans + bots) when hosting.
@@ -51,7 +52,7 @@ impl Default for HostSetup {
     fn default() -> Self {
         HostSetup {
             server_name: String::new(),
-            size: SystemSize::Medium,
+            planets: 12,
             abundance: Abundance::Normal,
             start: StartResources::Normal,
             seats: 4,
@@ -65,13 +66,15 @@ impl Default for HostSetup {
 
 impl HostSetup {
     pub fn match_settings(&self, seats: u8) -> MatchSettings {
-        MatchSettings {
+        let mut s = MatchSettings {
             seed: self.seed,
             max_players: seats.clamp(1, MatchSettings::MAX_PLAYERS),
-            size: self.size,
+            planets: self.planets,
             abundance: self.abundance,
             start: self.start,
-        }
+        };
+        s.fix_planets();
+        s
     }
 }
 
@@ -292,7 +295,7 @@ mod tests {
     fn host_setup_round_trips_and_recent_addresses_stay_unique() {
         use cc_core::settings::{BotDifficulty, BotStyle};
         let mut s = Settings::default();
-        s.host.size = SystemSize::Huge;
+        s.host.planets = 30;
         s.host.bots = vec![BotConfig { difficulty: BotDifficulty::Brutal, style: BotStyle::Random }; 3];
         let back: Settings = ron::from_str(&ron::ser::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.host, s.host);

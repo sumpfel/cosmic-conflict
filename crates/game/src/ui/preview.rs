@@ -19,7 +19,7 @@ pub struct PreviewCache {
 
 impl PreviewCache {
     fn get(&mut self, settings: &MatchSettings, players: usize) -> &StarSystem {
-        let key = (settings.seed, settings.size as u8, settings.abundance as u8, players);
+        let key = (settings.seed, settings.planets, settings.abundance as u8, players);
         if self.key != Some(key) || self.system.is_none() {
             self.system = Some(generate(settings, players));
             self.key = Some(key);

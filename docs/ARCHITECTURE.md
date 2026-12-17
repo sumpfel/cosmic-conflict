@@ -31,6 +31,8 @@ into one Cargo workspace.
 - `PROTOCOL_VERSION` 5: `LobbyPlayer::bot` / `MatchPlayer::bot` (`BotConfig { difficulty,
   style }`), `LobbyCmd::Bots(Vec<BotConfig>)` (host; reconciled by position, bots sorted by id,
   `Kick` removes a bot), `SystemSize::Huge`.
+- `PROTOCOL_VERSION` 8: `MatchSettings::planets` (total planet count, at least `max_players`,
+  `fix_planets`) replaces `SystemSize`; `ServerInfo::planets`.
 - **LAN discovery** (`cc_protocol::discovery`): the client broadcasts `CCQUERY3` to UDP
   `DISCOVERY_PORT` (47901) every 1.5 s while the join screen is open (and to 127.0.0.1); a server
   with `ServerConfig::lan` answers `CCREPLY3` + postcard `ServerInfo` (name, TCP port, host, humans,
@@ -124,7 +126,7 @@ auras and the sensor API.
   enemy planet with the best value / defence ratio, retreats below half the local strength; a
   maxed-out army lowers its ratio after 75 s. `engage` scores targets by worth, danger, distance
   and wounds, focus fire shares targets up to ~4 s of damage.
-- Arena (`cargo run --release -p cc_bot --example arena -- --minutes 40 --seed 7 --size medium
+- Arena (`cargo run --release -p cc_bot --example arena -- --minutes 40 --seed 7 --planets 6
   brutal:balanced normal:rusher …`): 30 game minutes take ~3 s. Typical: Brutal beats Normal in
   ~18 min, Easy in ~13; Insane beats Brutal; equal strong bots can stall once every planet is
   mined out.
@@ -242,7 +244,7 @@ CC_AUTOSTART=lobby cargo run                       # host and stay in the lobby
 CC_AUTOSTART=1 CC_BOTS=3 CC_BOT=brutal:rusher      # ... with computer opponents
 CC_MENU=skirmish|host|join                         # open that menu screen
 CC_SKIRMISH=1                                      # start the saved skirmish setup at once
-CC_SEED=5 CC_SIZE=small|large|huge CC_START=high   # match settings for CC_AUTOSTART
+CC_SEED=5 CC_PLANETS=24 CC_START=high   # match settings for CC_AUTOSTART
 CC_SYSTEM_VIEW=1 CC_CAM_DIST=1500                  # start in system view / at that camera distance
 CC_CAM_TILT=72 CC_CAM_HEADING=35                   # planet view tilt / heading in degrees (0 = top view)
 CC_SHOWCASE=1                                      # server: all research + one of every unit / building at the start

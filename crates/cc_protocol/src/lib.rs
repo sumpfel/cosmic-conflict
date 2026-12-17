@@ -9,13 +9,13 @@ pub mod transport;
 use cc_core::{Amounts, PlayerId};
 use cc_core::content::{BuildingKind, UnitKind};
 use cc_core::research::TechKind;
-use cc_core::settings::{BotConfig, MatchSettings, SystemSize};
+use cc_core::settings::{BotConfig, MatchSettings};
 use serde::{Deserialize, Serialize};
 
 pub use cc_core::system::NO_PLANET;
 
 /// Bump on every incompatible message change.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 pub const DEFAULT_PORT: u16 = 47900;
 /// UDP port on which servers answer LAN discovery queries ([`discovery`]).
 pub const DISCOVERY_PORT: u16 = 47901;
@@ -253,7 +253,7 @@ pub struct ServerInfo {
     pub humans: u8,
     pub bots: u8,
     pub max_players: u8,
-    pub size: SystemSize,
+    pub planets: u8,
     /// A match is running (joining is not possible right now).
     pub in_match: bool,
 }
@@ -303,7 +303,7 @@ mod tests {
             humans: 1,
             bots: 2,
             max_players: 4,
-            size: SystemSize::Huge,
+            planets: 20,
             in_match: false,
         };
         assert_eq!(ServerInfo::decode_reply(&info.encode_reply()), Some(info));
