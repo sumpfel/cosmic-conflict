@@ -29,6 +29,11 @@ pub struct Settings {
     pub recent: Vec<String>,
     /// Best score of every lobby minigame (`ui::arcade::Game::key`).
     pub arcade_best: BTreeMap<String, u32>,
+    /// Interface language (`i18n::LANGUAGES`); the system's language the first time.
+    pub language: String,
+    /// ARIA, the assistant that reports what happens (subtitles), and whether it speaks.
+    pub assistant: bool,
+    pub assistant_voice: bool,
 }
 
 /// What the host picked last time: star system, seats, computer opponents, network.
@@ -111,6 +116,9 @@ impl Default for Settings {
             host: HostSetup::default(),
             recent: Vec::new(),
             arcade_best: BTreeMap::new(),
+            language: crate::i18n::detect().to_string(),
+            assistant: true,
+            assistant_voice: true,
         }
     }
 }
@@ -239,6 +247,10 @@ impl Settings {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| ron::from_str(&s).ok())
             .unwrap_or_default();
+        // `CC_LANG=ja` overrides the saved language (test runs, screenshots).
+        if let Ok(v) = std::env::var("CC_LANG") {
+            s.language = v;
+        }
         // `CC_GRAPHICS=low|medium|high|ultra` overrides the saved quality (test runs).
         if let Ok(v) = std::env::var("CC_GRAPHICS") {
             let level = match v.to_ascii_lowercase().as_str() {
@@ -253,6 +265,16 @@ impl Settings {
             }
         }
         s
+    }
+
+    /// The default player name follows the language (a name the player typed stays). Returns
+    /// whether the name changed.
+    pub fn follow_language(&mut self) -> bool {
+        if crate::i18n::is_default_name(&self.name) && self.name != crate::i18n::default_name() {
+            self.name = crate::i18n::default_name().to_string();
+            return true;
+        }
+        false
     }
 
     pub fn save(&self) {

@@ -13,6 +13,8 @@ use cc_protocol::*;
 
 use super::effects::Effects;
 use super::models::{Models, UNIT_SCALE};
+use super::assistant::Assistant;
+use crate::audio::{Sfx, Sound};
 use crate::net::IncomingSnapshots;
 use crate::Content;
 
@@ -105,6 +107,15 @@ impl ClientWorld {
         self.players.iter().find(|p| p.id == owner).map(|p| p.name.as_str()).unwrap_or("?")
     }
 
+    /// The name to show: what a human chose, a computer opponent's name translated.
+    pub fn display_name(&self, owner: PlayerId) -> String {
+        match self.players.iter().find(|p| p.id == owner) {
+            Some(p) if p.bot.is_some() => crate::i18n::tr(&p.name).to_string(),
+            Some(p) => p.name.clone(),
+            None => "?".to_string(),
+        }
+    }
+
     pub fn my_stats(&self) -> Option<&PlayerSnap> {
         self.stats.get(&self.me)
     }
@@ -158,12 +169,14 @@ pub fn apply_snapshots(
     models: Res<Models>,
     content: Res<Content>,
     mut effects: ResMut<Effects>,
+    (mut assistant, mut sound, time): (ResMut<Assistant>, ResMut<Sound>, Res<Time>),
     mut deposit_q: Query<(&mut Transform, &mut Visibility), With<DepositVisual>>,
 ) {
     let Some(mut world) = world else { return };
     let content = &content.0;
     while let Some(snap) = incoming.0.pop_front() {
         world.since_snapshot = 0.0;
+        assistant.observe(&world, &snap, content, time.elapsed_secs());
         world.stats = snap.players.iter().map(|p| (p.id, p.clone())).collect();
         for p in &snap.players {
             if world.effective.get(&p.id).is_none_or(|(t, _)| *t != p.techs) {
@@ -199,6 +212,7 @@ pub fn apply_snapshots(
                 let def = content.unit(v.snap.kind);
                 if !def.avatar && (!def.colonizer || v.snap.hp < def.hp * 0.5) {
                     effects.explosion(v.pos, r * 2.5);
+                    sound.at(Sfx::Explosion, v.pos);
                 }
             }
         }
@@ -224,6 +238,7 @@ pub fn apply_snapshots(
             if let Some(v) = world.buildings.remove(&id) {
                 commands.entity(v.entity).despawn();
                 effects.explosion(v.pos, content.building(v.snap.kind).radius * 1.6);
+                sound.at(Sfx::ExplosionLarge, v.pos);
             }
         }
 
@@ -244,6 +259,7 @@ pub fn apply_snapshots(
             if let (Some(a), Some(b), Some(owner)) = (world.entity_pos(shot.from), world.entity_pos(shot.to), world.owner_of(shot.from)) {
                 let w = world.weapon_of(content, shot.from);
                 effects.shot(a, b, world.color_of(owner), w.map(|w| w.kind).unwrap_or_default(), w.map(|w| w.splash).unwrap_or(0.0));
+                sound.at(Sfx::fire(w.map(|w| w.kind).unwrap_or_default()), a);
             }
         }
     }

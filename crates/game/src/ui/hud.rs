@@ -19,6 +19,9 @@ use cc_protocol::{ClientMsg, EntityId, GameCommand, LobbyCmd, MAX_RESEARCH_QUEUE
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
 
 use super::settings_window::SettingsWindow;
+use super::theme::Tr as _;
+use crate::i18n::tr;
+use crate::trf;
 use super::theme::{self, BAR_H, DIM, FAINT, INK, INK_2, INK_3, LINE, LINE_2, PANEL, PAPER, SIGNAL, TILE_W, TileInfo, WARN, caps, label, mono, strong, title};
 use super::{BAD, GOOD, player_color32, res_color};
 use crate::audio::{Sfx, Sound};
@@ -26,6 +29,8 @@ use crate::game::camera::OrbitCam;
 use crate::game::first_person::{FirstPerson, FlightMode, Mode as FpMode};
 use crate::game::input::{Drag, Placement, PlanetHover, SENSOR_COLORS, Selection, label_anchor, my_builders, sensor_ranges};
 use crate::game::world::ClientWorld;
+use crate::settings::Settings;
+use crate::game::assistant::Assistant;
 use crate::net::{ChatLine, ChatLog, HostedServer, MatchRes, Net, Notices};
 use crate::{AppState, Content, MenuScreen};
 
@@ -61,7 +66,7 @@ fn chat_line(ui: &mut egui::Ui, world: &ClientWorld, line: &ChatLine, alpha: f32
             job.append(&format!("{} ", world.name_of(f)), 0.0, fmt(FontId::new(14.5, theme::semibold()), player_color32(world.color_of(f))));
             job.append(&line.text, 0.0, fmt(FontId::proportional(14.5), PAPER));
         }
-        None => job.append(&line.text, 0.0, fmt(FontId::proportional(14.0), DIM)),
+        None => job.append(&crate::i18n::tr_text(&line.text), 0.0, fmt(FontId::proportional(14.0), DIM)),
     }
     job.wrap.max_width = CHAT_WIDTH;
     ui.label(job);
@@ -103,7 +108,7 @@ fn chat_ui(ctx: &egui::Context, world: &ClientWorld, chat: &mut ChatLog, hud: &m
                 }
             });
             ui.add_space(4.0);
-            let resp = theme::field(ui, egui::TextEdit::singleline(&mut chat.input).hint_text("Message to everyone …").desired_width(f32::INFINITY));
+            let resp = theme::field(ui, egui::TextEdit::singleline(&mut chat.input).hint_text(tr("Message to everyone …")).desired_width(f32::INFINITY));
             if hud.chat_focus {
                 resp.request_focus();
                 hud.chat_focus = false;
@@ -157,14 +162,14 @@ fn tech_state(world: &ClientWorld, content: &ContentDb, tech: TechKind, prefer: 
         }
     }
     if labs.is_empty() {
-        return TechState::Locked("Build a Research Lab first.".into());
+        return TechState::Locked(tr("Build a Research Lab first.").into());
     }
     // A lab whose queue (with the finished research) satisfies the prerequisites.
     let mut best: Option<(&crate::game::world::BuildingView, usize)> = None;
     let mut why = String::new();
     for b in &labs {
         if b.snap.research.len() >= MAX_RESEARCH_QUEUE {
-            why = "All research queues are full.".into();
+            why = tr("All research queues are full.").into();
             continue;
         }
         match research::blocked(content, tech, &done, &b.snap.research) {
@@ -185,24 +190,43 @@ fn tech_state(world: &ClientWorld, content: &ContentDb, tech: TechKind, prefer: 
 
 fn tech_tooltip(content: &ContentDb, tech: TechKind) -> String {
     let t = content.tech(tech);
-    let mut s = format!("{} (tier {}, {:.0} s)\n{}", t.name, t.tier, t.time, t.description);
+    let mut s = format!("{} ({}, {:.0} s)\n{}", tr(&t.name), trf!("tier {}", t.tier), t.time, tr(&t.description));
     for e in &t.effects {
-        s.push_str(&format!("\n• {}", e.describe()));
+        s.push_str(&format!("\n• {}", effect_text(e)));
     }
     let (units, buildings) = content.unlocked_by(tech);
-    let names: Vec<&str> = units.iter().map(|u| content.unit(*u).name.as_str()).chain(buildings.iter().map(|b| content.building(*b).name.as_str())).collect();
+    let names: Vec<&str> = units.iter().map(|u| tr(&content.unit(*u).name)).chain(buildings.iter().map(|b| tr(&content.building(*b).name))).collect();
     if !names.is_empty() {
-        s.push_str(&format!("\nUnlocks: {}", names.join(", ")));
+        s.push_str(&format!("\n{}", trf!("Unlocks: {}", names.join(", "))));
     }
-    let req: Vec<&str> = content.tech_requires[tech as usize].iter().map(|r| content.tech(*r).name.as_str()).collect();
+    let req: Vec<&str> = content.tech_requires[tech as usize].iter().map(|r| tr(&content.tech(*r).name)).collect();
     if !req.is_empty() {
-        s.push_str(&format!("\nRequires: {}", req.join(", ")));
+        s.push_str(&format!("\n{}", trf!("Requires: {}", req.join(", "))));
+    }
+    s
+}
+
+/// "+15% damage (Kinetic weapons) · vehicle, robot" in the current language.
+fn effect_text(e: &research::Effect) -> String {
+    let mut parts = Vec::new();
+    if e.add != 0.0 {
+        parts.push(format!("{:+}", e.add));
+    }
+    if e.mul != 1.0 {
+        parts.push(format!("{:+.0}%", (e.mul - 1.0) * 100.0));
+    }
+    let mut s = format!("{} {}", parts.join(" "), tr(e.stat.label()));
+    if let Some(k) = e.damage {
+        s.push_str(&trf!(" ({} weapons)", tr(k.label())));
+    }
+    if !e.tags.is_empty() {
+        s.push_str(&format!(" · {}", e.tags.iter().map(|t| tr(t)).collect::<Vec<_>>().join(", ")));
     }
     s
 }
 
 fn armor_text(class: ArmorClass, armor: f32) -> String {
-    format!("{} {:.0}", class.label(), armor)
+    format!("{} {:.0}", tr(class.label()), armor)
 }
 
 fn weapon_text(w: &Weapon) -> String {
@@ -211,23 +235,23 @@ fn weapon_text(w: &Weapon) -> String {
         (true, false) => "ground",
         _ => "ships",
     };
-    let mut s = format!("{} · {:.0} damage every {:.1} s · range {:.0} m", w.kind.label(), w.damage, w.cooldown, w.range);
+    let mut s = trf!("{} · {} damage every {} s · range {} m", tr(w.kind.label()), format!("{:.0}", w.damage), format!("{:.1}", w.cooldown), format!("{:.0}", w.range));
     if w.splash > 0.0 {
-        s.push_str(&format!(" · splash {:.1} m", w.splash));
+        s.push_str(&trf!(" · splash {} m", format!("{:.1}", w.splash)));
     }
-    s.push_str(&format!(" · hits {hits}"));
+    s.push_str(&trf!(" · hits {}", tr(hits)));
     s
 }
 
 fn aura_text(a: &Aura) -> String {
     let mut parts = Vec::new();
     if a.shield > 0.0 {
-        parts.push(format!("+{:.0} shields (+{:.0}/s)", a.shield, a.shield_regen));
+        parts.push(trf!("+{} shields (+{}/s)", format!("{:.0}", a.shield), format!("{:.0}", a.shield_regen)));
     }
     if a.repair > 0.0 {
-        parts.push(format!("repairs {:.0} hp/s", a.repair));
+        parts.push(trf!("repairs {} hp/s", format!("{:.0}", a.repair)));
     }
-    format!("{} for own units and buildings within {:.0} m", parts.join(", "), a.radius)
+    trf!("{} for own units and buildings within {} m", parts.join(", "), format!("{:.0}", a.radius))
 }
 
 /// A row of the stats table (website `.spec`): a small label and a value.
@@ -256,7 +280,7 @@ fn sensor_value(ui: &mut egui::Ui, s: &Sensors) {
         for ((name, c), range) in SENSOR_COLORS.iter().zip(sensor_ranges(s)) {
             if range > 0.0 {
                 let col = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
-                ui.label(mono(format!("{} {range:.0} m", name.to_lowercase()), 12.5).color(col));
+                ui.label(mono(format!("{} {range:.0} m", tr(&name.to_lowercase())), 12.5).color(col));
             }
         }
     });
@@ -265,7 +289,7 @@ fn sensor_value(ui: &mut egui::Ui, s: &Sensors) {
 
 /// Why I cannot use something that needs these techs (first missing one).
 fn missing_tech(world: &ClientWorld, content: &ContentDb, techs: &[TechKind]) -> Option<String> {
-    techs.iter().find(|t| !world.has_tech(**t)).map(|t| format!("Requires research: {}.", content.tech(*t).name))
+    techs.iter().find(|t| !world.has_tech(**t)).map(|t| trf!("Requires research: {}.", tr(&content.tech(*t).name)))
 }
 
 fn item_color((r, g, b): (u8, u8, u8)) -> Color32 {
@@ -278,7 +302,7 @@ fn cost_parts(content: &ContentDb, cost: &Cost, stock: &Amounts) -> Vec<(String,
         .resources()
         .filter(|(k, ..)| cost.amounts.get(*k) > 0)
         .map(|(k, item, color)| {
-            let text = format!("{}{}", item.name.chars().next().unwrap_or('?'), cost.amounts.units(k) as u32);
+            let text = format!("{}{}", tr(&item.name).chars().next().unwrap_or('?'), cost.amounts.units(k) as u32);
             (text, if stock.get(k) >= cost.amounts.get(k) { item_color(color) } else { BAD })
         })
         .collect()
@@ -447,7 +471,7 @@ fn research_tree(
     for tier in 1..=tree.tiers {
         let x = rect.left() + LANE_LABEL_W + (tier - 1) as f32 * TIER_W;
         let roman = ["I", "II", "III", "IV", "V", "VI"].get(tier as usize - 1).copied().unwrap_or("?");
-        let g = theme::caps_galley(&p, &format!("Tier {roman}"), 11.0);
+        let g = theme::caps_galley(&p, &trf!("Tier {}", roman), 11.0);
         p.galley(egui::pos2(x, rect.top() + 4.0), g, FAINT);
     }
 
@@ -532,7 +556,7 @@ fn research_tree(
         if let TechState::Locked(why) = &states[t] {
             tip.push_str(&format!("\n\n{why}"));
         }
-        let resp = resp.on_hover_text(tip);
+        let resp = resp.tip(tip);
         if let TechState::Available(lab) = states[t]
             && resp.clicked()
         {
@@ -591,6 +615,7 @@ pub fn hud_ui(
     time: Res<Time>,
     mut next: ResMut<NextState<AppState>>,
     mut screen: ResMut<MenuScreen>,
+    settings: Res<Settings>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
     let Some(world) = world else { return Ok(()) };
@@ -600,14 +625,20 @@ pub fn hud_ui(
     // Sounds for new notices.
     if notices.0.len() != hud.seen_notices {
         if let Some((last, _)) = notices.0.last() {
-            if last.ends_with("complete.") || last.contains("founded") {
-                sound.ui(Sfx::BuildingDone);
-            } else if last.ends_with("ready.") {
-                sound.ui(Sfx::UnitReady);
-            } else if last.ends_with("destroyed.") {
-                sound.ui(Sfx::Explosion);
-            } else {
-                sound.ui(Sfx::Error);
+            // The assistant announces good news itself (with its own sound).
+            let good = last.ends_with("complete.") || last.contains("founded") || last.ends_with("ready.") || last.ends_with("destroyed.");
+            if !(good && settings.assistant) {
+                if last.starts_with("Research complete") {
+                    sound.ui(Sfx::ResearchDone);
+                } else if last.ends_with("complete.") || last.contains("founded") {
+                    sound.ui(Sfx::BuildingDone);
+                } else if last.ends_with("ready.") {
+                    sound.ui(Sfx::UnitReady);
+                } else if last.ends_with("destroyed.") {
+                    sound.ui(Sfx::Explosion);
+                } else {
+                    sound.ui(Sfx::Error);
+                }
             }
         }
         hud.seen_notices = notices.0.len();
@@ -672,13 +703,13 @@ pub fn hud_ui(
                     hud.menu_open = !hud.menu_open;
                 }
                 let done = world.my_techs().len();
-                if theme::nav_item(ui, &format!("Research {done}/{}", content.techs.len()), Some("R"), hud.research_open, BAR_H).clicked() {
+                if theme::nav_item(ui, &format!("{} {done}/{}", tr("Research"), content.techs.len()), Some("R"), hud.research_open, BAR_H).clicked() {
                     hud.research_open = !hud.research_open;
                 }
                 match fp.mode {
                     FpMode::Command => {
                         let tip = "Walk on the planet as your Commander: you spawn at your base. WASD walk, Shift sprint, Space jump, walk into walls to climb. Esc returns.";
-                        if theme::nav_item(ui, "Commander", None, false, BAR_H).on_hover_text(tip).clicked() {
+                        if theme::nav_item(ui, "Commander", None, false, BAR_H).tip(tip).clicked() {
                             let planet = orbit.as_ref().and_then(|o| o.focus).or(world.home_planet()).unwrap_or(0);
                             fp.request_enter(&net, planet);
                             hud.research_open = false;
@@ -702,7 +733,7 @@ pub fn hud_ui(
                     }
                 }
                 ui.add_space(10.0);
-                ui.label(caps(format!("{:.0} ms", net.ping_ms), 11.0).color(FAINT)).on_hover_text("Round trip to the server");
+                ui.label(caps(format!("{:.0} ms", net.ping_ms), 11.0).color(FAINT)).tip("Round trip to the server");
                 ui.add_space(10.0);
             });
         });
@@ -723,7 +754,7 @@ pub fn hud_ui(
                             Some(p) => {
                                 ui.label(strong(&p.name, 16.0));
                                 // Planet type with its pros and cons (`preview::planet_info`).
-                                ui.label(caps(p.biome.label(), 10.5).color(DIM)).on_hover_text(super::preview::planet_info(p));
+                                ui.label(caps(p.biome.label(), 10.5).color(DIM)).tip(super::preview::planet_info(p));
                             }
                             None => {
                                 ui.label(strong(if free { "Deep space" } else { "System view" }, 16.0));
@@ -765,7 +796,7 @@ pub fn hud_ui(
                 theme::keys(ui, &[("LMB", "build here"), ("Shift", "keep placing"), ("RMB", "cancel"), ("Esc", "cancel")]);
                 if let Some(p) = &placement.problem {
                     ui.add_space(2.0);
-                    ui.label(RichText::new(p).color(BAD));
+                    ui.label(theme::rich(p).color(BAD));
                 }
                 return;
             }
@@ -787,7 +818,7 @@ pub fn hud_ui(
                         ("Enter", "chat"),
                     ],
                 );
-                ui.label(RichText::new("Click a planet to fly there.").small().color(DIM));
+                ui.label(theme::rich("Click a planet to fly there.").small().color(DIM));
                 return;
             }
             // A single building.
@@ -797,9 +828,9 @@ pub fn hud_ui(
                 let def = content.building(b.snap.kind);
                 let mine = b.snap.owner == world.me;
                 let planet = &world.system.planets[b.snap.planet as usize].name;
-                selection_head(ui, format!("{} · on {planet}", def.group.label()), &def.name, |ui| {
+                selection_head(ui, trf!("{} · on {}", tr(def.group.label()), planet), &def.name, |ui| {
                     if !mine {
-                        theme::tag(ui, world.name_of(b.snap.owner), player_color32(world.color_of(b.snap.owner)));
+                        theme::tag_raw(ui, &world.display_name(b.snap.owner), player_color32(world.color_of(b.snap.owner)));
                     }
                 });
                 let st = world.stats_of(b.snap.owner).map(|s| s.building(b.snap.kind).clone());
@@ -817,18 +848,18 @@ pub fn hud_ui(
                     theme::stat_bar(ui, "Shield", b.snap.shield / cap, Color32::from_rgb(96, 150, 236), text, BAR_W);
                 }
                 ui.add_space(2.0);
-                ui.label(RichText::new(&def.description).small().color(DIM));
+                ui.label(theme::rich(&def.description).small().color(DIM));
                 if let Some(st) = &st {
                     spec_table(ui, "building_spec", |ui| {
-                        spec_row(ui, "Armour", RichText::new(armor_text(def.armor_class, st.armor)).color(PAPER));
+                        spec_row(ui, "Armour", theme::rich(armor_text(def.armor_class, st.armor)).color(PAPER));
                         if st.shield > 0.0 {
-                            spec_row(ui, "Shield", RichText::new(format!("{:.0}, +{:.0}/s", st.shield, st.shield_regen)).color(PAPER));
+                            spec_row(ui, "Shield", theme::rich(format!("{:.0}, +{:.0}/s", st.shield, st.shield_regen)).color(PAPER));
                         }
                         if let Some(w) = &st.weapon {
-                            spec_row(ui, "Weapon", RichText::new(weapon_text(w)).color(PAPER));
+                            spec_row(ui, "Weapon", theme::rich(weapon_text(w)).color(PAPER));
                         }
                         if let Some(a) = &st.aura {
-                            spec_row(ui, "Field", RichText::new(aura_text(a)).color(Color32::from_rgb(130, 196, 240)));
+                            spec_row(ui, "Field", theme::rich(aura_text(a)).color(Color32::from_rgb(130, 196, 240)));
                         }
                         sensor_value(ui, &st.sensors);
                         if let Some(d) = world.system.deposits.iter().find(|d| def.extracts && d.planet == b.snap.planet && Vec3::from_array(b.snap.dir).dot(d.dir) > 0.99995) {
@@ -847,13 +878,13 @@ pub fn hud_ui(
                                 let locked = missing_tech(&world, content, &content.unit_tech[*k as usize]);
                                 let can = affordable(&u.cost, stock) && b.snap.queue.len() < 5 && locked.is_none();
                                 let tip = match &locked {
-                                    Some(why) => format!("{}\n{why}", u.description),
-                                    None => u.description.clone(),
+                                    Some(why) => format!("{}\n{why}", tr(&u.description)),
+                                    None => tr(&u.description).to_string(),
                                 };
                                 let parts = cost_parts(content, &u.cost, stock);
                                 let info = if locked.is_some() { TileInfo::Locked } else { TileInfo::Cost(&parts) };
                                 let tile = theme::tile(ui, &u.name, info, can, TILE_W);
-                                if tile.on_hover_text(&tip).clicked() {
+                                if tile.tip(&tip).clicked() {
                                     net.command(GameCommand::Train { building: b.snap.id, kind: *k });
                                 }
                             }
@@ -917,7 +948,7 @@ pub fn hud_ui(
                                     let mut parts = cost_parts(content, &def.cost, stock);
                                     parts.push((format!("{:.0}s", def.time), DIM));
                                     let tile = theme::tile(ui, &def.name, TileInfo::Cost(&parts), affordable(&def.cost, stock), TILE_W);
-                                    if tile.on_hover_text(tech_tooltip(content, t)).clicked() {
+                                    if tile.tip(tech_tooltip(content, t)).clicked() {
                                         net.command(GameCommand::Research { building: b.snap.id, tech: t });
                                     }
                                 }
@@ -954,16 +985,16 @@ pub fn hud_ui(
             if units.len() == 1 {
                 let def = content.unit(first.snap.kind);
                 let place = if first.snap.planet == NO_PLANET {
-                    "in space".to_string()
+                    tr("in space").to_string()
                 } else {
-                    format!("on {}", world.system.planets[first.snap.planet as usize].name)
+                    trf!("on {}", world.system.planets[first.snap.planet as usize].name)
                 };
                 let kind = if def.domain == cc_core::content::Domain::Space { "Ship" } else { "Unit" };
-                selection_head(ui, format!("{kind} · {place}"), &def.name, |ui| {
+                selection_head(ui, format!("{} · {place}", tr(kind)), &def.name, |ui| {
                     theme::tag(ui, &format!("{:?}", first.snap.activity), DIM);
                     if !mine {
                         ui.add_space(6.0);
-                        theme::tag(ui, world.name_of(first.snap.owner), player_color32(world.color_of(first.snap.owner)));
+                        theme::tag_raw(ui, &world.display_name(first.snap.owner), player_color32(world.color_of(first.snap.owner)));
                     }
                 });
                 let st = world.stats_of(first.snap.owner).map(|s| s.unit(first.snap.kind).clone());
@@ -977,32 +1008,32 @@ pub fn hud_ui(
                     theme::stat_bar(ui, "Shield", first.snap.shield / cap, Color32::from_rgb(96, 150, 236), text, BAR_W);
                 }
                 ui.add_space(2.0);
-                ui.label(RichText::new(&def.description).small().color(DIM));
+                ui.label(theme::rich(&def.description).small().color(DIM));
                 if let Some(st) = &st {
                     spec_table(ui, "unit_spec", |ui| {
-                        spec_row(ui, "Armour", RichText::new(armor_text(def.armor_class, st.armor)).color(PAPER));
+                        spec_row(ui, "Armour", theme::rich(armor_text(def.armor_class, st.armor)).color(PAPER));
                         if st.shield > 0.0 {
-                            spec_row(ui, "Shield", RichText::new(format!("{:.0}, +{:.0}/s", st.shield, st.shield_regen)).color(PAPER));
+                            spec_row(ui, "Shield", theme::rich(format!("{:.0}, +{:.0}/s", st.shield, st.shield_regen)).color(PAPER));
                         }
                         spec_row(ui, "Speed", mono(format!("{:.1} m/s", st.speed), 13.0).color(PAPER));
                         if let Some(w) = &st.weapon {
-                            spec_row(ui, "Weapon", RichText::new(weapon_text(w)).color(PAPER));
+                            spec_row(ui, "Weapon", theme::rich(weapon_text(w)).color(PAPER));
                         }
                         if let Some(a) = &st.aura {
-                            spec_row(ui, "Field", RichText::new(aura_text(a)).color(Color32::from_rgb(130, 196, 240)));
+                            spec_row(ui, "Field", theme::rich(aura_text(a)).color(Color32::from_rgb(130, 196, 240)));
                         }
                         if def.stealth {
                             spec_row(
                                 ui,
                                 "Cloak",
-                                RichText::new("Enemy weapons need a detector in range (firing reveals it briefly). Holds fire unless ordered to attack.").color(Color32::from_rgb(178, 150, 255)),
+                                theme::rich("Enemy weapons need a detector in range (firing reveals it briefly). Holds fire unless ordered to attack.").color(Color32::from_rgb(178, 150, 255)),
                             );
                         }
                         sensor_value(ui, &st.sensors);
                     });
                 }
             } else {
-                ui.label(caps(format!("{} units", units.len()), 11.0).color(FAINT));
+                ui.label(caps(trf!("{} units", units.len()), 11.0).color(FAINT));
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -1054,16 +1085,16 @@ pub fn hud_ui(
                                 let missing = content.building_requires[k as usize]
                                     .iter()
                                     .find(|r| !world.buildings.values().any(|x| x.snap.owner == world.me && x.snap.kind == **r && x.snap.progress >= 1.0))
-                                    .map(|r| format!("Requires a finished {}.", content.building(*r).name))
+                                    .map(|r| trf!("Requires a finished {}.", tr(&content.building(*r).name)))
                                     .or_else(|| missing_tech(&world, content, &content.building_tech[k as usize]));
                                 let can = affordable(&b.cost, stock) && missing.is_none();
                                 let tip = match &missing {
-                                    Some(why) => format!("{}\n{why}", b.description),
-                                    None => b.description.clone(),
+                                    Some(why) => format!("{}\n{why}", tr(&b.description)),
+                                    None => tr(&b.description).to_string(),
                                 };
                                 let parts = cost_parts(content, &b.cost, stock);
                                 let info = if missing.is_some() { TileInfo::Locked } else { TileInfo::Cost(&parts) };
-                                if theme::tile(ui, &b.name, info, can, TILE_W).on_hover_text(&tip).clicked() {
+                                if theme::tile(ui, &b.name, info, can, TILE_W).tip(&tip).clicked() {
                                     placement.kind = Some(k);
                                 }
                             }
@@ -1108,7 +1139,7 @@ pub fn hud_ui(
             .anchor(Align2::CENTER_CENTER, vec2(0.0, -20.0))
             .show(&ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Click a tech to research it (in the selected lab if it can). Hover shows its path and details.").small().color(DIM));
+                    ui.label(theme::rich("Click a tech to research it (in the selected lab if it can). Hover shows its path and details.").small().color(DIM));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         for (c, t) in [(FAINT, "locked"), (PAPER, "available"), (SIGNAL, "in progress"), (GOOD, "researched")] {
                             theme::tag(ui, t, c);
@@ -1159,7 +1190,7 @@ pub fn hud_ui(
                     ui.label(caps("climbing", 11.0).color(SIGNAL));
                 }
                 theme::keys(ui, &[("WASD", "walk"), ("Shift", "sprint"), ("Space", "jump"), ("Esc", "back")]);
-                ui.label(RichText::new("Walk into a wall to climb it.").small().color(DIM));
+                ui.label(theme::rich("Walk into a wall to climb it.").small().color(DIM));
             });
         });
     }
@@ -1202,7 +1233,7 @@ pub fn hud_ui(
             ui.spacing_mut().item_spacing.y = 4.0;
             for (text, life) in notices.0.iter().rev() {
                 let a = life.clamp(0.0, 1.0);
-                let g = theme::text_galley(ui.painter(), text, FontId::proportional(14.5), 0.0);
+                let g = theme::text_galley(ui.painter(), &crate::i18n::tr_text(text), FontId::proportional(14.5), 0.0);
                 let (r, _) = ui.allocate_exact_size(g.size() + vec2(28.0, 14.0), Sense::hover());
                 let p = ui.painter();
                 p.rect_filled(r, 0.0, PANEL.gamma_multiply(a));
@@ -1237,11 +1268,11 @@ pub fn hud_ui(
             match winner {
                 Some(w) if w == world.me => {
                     ui.label(title("Victory", 56.0).color(SIGNAL));
-                    ui.label(RichText::new("The system is yours, commander.").size(17.0).color(PAPER));
+                    ui.label(theme::rich("The system is yours, commander.").size(17.0).color(PAPER));
                 }
                 Some(w) => {
                     ui.label(title("Defeat", 56.0).color(BAD));
-                    ui.label(RichText::new(format!("{} rules the system.", world.name_of(w))).size(17.0).color(PAPER));
+                    ui.label(theme::rich(trf!("{} rules the system.", world.display_name(w))).size(17.0).color(PAPER));
                 }
                 None => {
                     ui.label(title("Game over", 48.0));
@@ -1263,7 +1294,7 @@ pub fn hud_ui(
                 ui.label(label("Your last base has fallen"));
                 ui.add_space(6.0);
                 ui.label(title("Defeated", 48.0).color(BAD));
-                ui.label(RichText::new("You can keep watching or leave.").color(DIM));
+                ui.label(theme::rich("You can keep watching or leave.").color(DIM));
                 ui.add_space(16.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 theme::hairline(ui);
@@ -1352,9 +1383,33 @@ pub fn planet_labels(
         }
         if hovered {
             // Above the name: below it would cover the globe.
-            let hint = theme::caps_galley(&painter, &format!("{} · click to go", p.biome.label()), 10.5);
+            let hint = theme::caps_galley(&painter, &trf!("{} · click to go", tr(p.biome.label())), 10.5);
             theme::shadow_text(&painter, at - vec2(0.0, name_h + 2.0), Align2::CENTER_BOTTOM, hint, PAPER);
         }
     }
+    Ok(())
+}
+
+/// ARIA's subtitle: top centre under the bar, while the assistant speaks.
+pub fn assistant_ui(mut contexts: EguiContexts, assistant: Res<Assistant>, settings: Res<Settings>, time: Res<Time>) -> Result {
+    let ctx = contexts.ctx_mut()?.clone();
+    let Some(speaking) = assistant.speaking.as_ref().filter(|_| settings.assistant) else { return Ok(()) };
+    let age = time.elapsed_secs() - speaking.started;
+    // Fades in and out; the bar underneath runs down with the call.
+    let a = (age / 0.25).min(1.0).min(((speaking.duration - age) / 0.5).clamp(0.0, 1.0));
+    let left = (1.0 - age / speaking.duration).clamp(0.0, 1.0);
+    egui::Area::new("assistant".into()).anchor(Align2::CENTER_TOP, vec2(0.0, BAR_H + 14.0)).interactable(false).show(&ctx, |ui| {
+        let g = theme::raw_galley(ui.painter(), &speaking.text, FontId::proportional(17.0), 0.0);
+        let tag = theme::caps_galley(ui.painter(), "ARIA", 11.0);
+        let size = vec2((g.size().x + 40.0 + tag.size().x).max(320.0), g.size().y.max(tag.size().y) + 22.0);
+        let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(r, 0.0, PANEL.gamma_multiply(0.92 * a));
+        p.rect_stroke(r, 0.0, Stroke::new(1.0, LINE_2.gamma_multiply(a)), egui::StrokeKind::Inside);
+        p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, SIGNAL.gamma_multiply(a));
+        p.rect_filled(Rect::from_min_size(pos2(r.left(), r.bottom() - 2.0), vec2(r.width() * left, 2.0)), 0.0, SIGNAL.gamma_multiply(0.7 * a));
+        p.galley(pos2(r.left() + 16.0, r.center().y - tag.size().y / 2.0), tag.clone(), SIGNAL.gamma_multiply(a));
+        p.galley(pos2(r.left() + 28.0 + tag.size().x, r.center().y - g.size().y / 2.0 - 1.0), g, PAPER.gamma_multiply(a));
+    });
     Ok(())
 }

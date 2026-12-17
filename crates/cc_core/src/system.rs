@@ -281,7 +281,7 @@ impl StarSystem {
     }
 }
 
-const NAMES: [&str; 32] = [
+pub const NAMES: [&str; 32] = [
     "Aurelia", "Boreas", "Caldera", "Draxis", "Elysium", "Fenris", "Gaia Prime", "Helion", "Icarus", "Juno",
     "Kepler", "Lumen", "Midas", "Nyx", "Orion", "Pyra", "Quorra", "Rhea", "Solace", "Tethys", "Umbra", "Vesta",
     "Wraith", "Xandar", "Ymir", "Zephyr", "Arcadia", "Brontes", "Cygnus", "Delphi", "Erebus", "Faros",

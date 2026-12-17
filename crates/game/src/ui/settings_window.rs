@@ -3,8 +3,10 @@
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
-use egui::{Align2, RichText};
+use egui::Align2;
 
+use super::theme::Tr as _;
+use crate::i18n::{LANGUAGES, tr};
 use super::theme::{self, DIM, PAPER, caps, label};
 use super::{smooth, smooth_hover};
 use crate::settings::{AntiAliasing, Graphics, Level, Settings};
@@ -24,16 +26,16 @@ fn level_row(ui: &mut egui::Ui, name: &str, value: &mut Level, options: &[Level]
     row_label(ui, name);
     smooth_hover(ui, |ui| {
         egui::ComboBox::from_id_salt(name)
-            .selected_text(value.label())
+            .selected_text(tr(value.label()))
             .width(110.0)
             .show_ui(ui, |ui| {
                 for l in options {
-                    ui.selectable_value(value, *l, l.label()).on_hover_text(help(*l));
+                    ui.selectable_value(value, *l, tr(l.label())).tip(help(*l));
                 }
             })
             .response
     });
-    ui.label(RichText::new(help(*value)).small().color(DIM));
+    ui.label(theme::rich(help(*value)).small().color(DIM));
     ui.end_row();
 }
 
@@ -44,6 +46,15 @@ fn row_label(ui: &mut egui::Ui, name: &str) -> egui::Response {
         ui.label(label(name))
     })
     .inner
+}
+
+/// The language choice: one cell per language, each in its own language.
+pub fn language_picker(ui: &mut egui::Ui, code: &mut String) {
+    let mut chosen = LANGUAGES.iter().position(|l| l.code == code.as_str()).unwrap_or(0);
+    let all: Vec<usize> = (0..LANGUAGES.len()).collect();
+    if theme::segments(ui, &mut chosen, &all, |i| LANGUAGES[i].native, true) {
+        *code = LANGUAGES[chosen].code.to_string();
+    }
 }
 
 pub fn settings_ui(
@@ -91,7 +102,7 @@ pub fn settings_ui(
                     theme::tag(ui, "custom", PAPER);
                 }
             });
-            ui.label(RichText::new("Low and Medium are meant for laptops and older graphics cards.").small().color(DIM));
+            ui.label(theme::rich("Low and Medium are meant for laptops and older graphics cards.").small().color(DIM));
             ui.add_space(10.0);
             let before = s.graphics;
             egui::Grid::new("graphics_grid").num_columns(3).spacing([14.0, 8.0]).show(ui, |ui| {
@@ -127,20 +138,20 @@ pub fn settings_ui(
                 row_label(ui, "Anti-aliasing");
                 smooth_hover(ui, |ui| {
                     egui::ComboBox::from_id_salt("aa")
-                        .selected_text(g.antialiasing.label())
+                        .selected_text(tr(g.antialiasing.label()))
                         .width(110.0)
                         .show_ui(ui, |ui| {
                             for a in AntiAliasing::ALL {
-                                ui.selectable_value(&mut g.antialiasing, a, a.label());
+                                ui.selectable_value(&mut g.antialiasing, a, tr(a.label()));
                             }
                         })
                         .response
                 });
-                ui.label(RichText::new("smooth edges").small().color(DIM));
+                ui.label(theme::rich("smooth edges").small().color(DIM));
                 ui.end_row();
                 row_label(ui, "Bloom");
                 ui.checkbox(&mut g.bloom, "");
-                ui.label(RichText::new("glow around the sun, engines and lights").small().color(DIM));
+                ui.label(theme::rich("glow around the sun, engines and lights").small().color(DIM));
                 ui.end_row();
             });
             if s.graphics != before {
@@ -149,21 +160,30 @@ pub fn settings_ui(
             ui.add_space(16.0);
             theme::section(ui, "02", "Sound, camera, interface");
             egui::Grid::new("misc_grid").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                row_label(ui, "Language");
+                language_picker(ui, &mut s.language);
+                ui.end_row();
                 row_label(ui, "Volume");
                 ui.add(egui::Slider::new(&mut s.volume, 0.0..=1.0).show_value(true));
+                ui.end_row();
+                row_label(ui, "Assistant").tip("ARIA reports what happens: attacks, finished buildings and research");
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut s.assistant, tr("Subtitles"));
+                    ui.add_enabled(s.assistant, egui::Checkbox::new(&mut s.assistant_voice, tr("Voice")));
+                });
                 ui.end_row();
                 row_label(ui, "Camera speed");
                 ui.add(egui::Slider::new(&mut s.camera_speed, 0.3..=3.0));
                 ui.end_row();
-                row_label(ui, "Interface size").on_hover_text("Grows with the window on its own; this makes everything bigger or smaller on top");
+                row_label(ui, "Interface size").tip("Grows with the window on its own; this makes everything bigger or smaller on top");
                 ui.horizontal(|ui| {
                     // Steps instead of a slider: the slider would move under the pointer.
                     let i = crate::settings::UI_SCALES.iter().position(|v| (*v - s.ui_scale).abs() < 0.01).unwrap_or(2);
-                    if smooth(ui, i > 0, egui::Button::new(RichText::new("A−").size(14.0)).min_size(egui::vec2(36.0, 30.0))).clicked() {
+                    if smooth(ui, i > 0, egui::Button::new(theme::rich("A−").size(14.0)).min_size(egui::vec2(36.0, 30.0))).clicked() {
                         s.ui_scale = crate::settings::UI_SCALES[i - 1];
                     }
                     ui.label(theme::mono(format!("{:.0} %", s.ui_scale * 100.0), 15.0).color(PAPER));
-                    if smooth(ui, i + 1 < crate::settings::UI_SCALES.len(), egui::Button::new(RichText::new("A+").size(18.0)).min_size(egui::vec2(36.0, 30.0))).clicked() {
+                    if smooth(ui, i + 1 < crate::settings::UI_SCALES.len(), egui::Button::new(theme::rich("A+").size(18.0)).min_size(egui::vec2(36.0, 30.0))).clicked() {
                         s.ui_scale = crate::settings::UI_SCALES[i + 1];
                     }
                     if (s.ui_scale - 1.0).abs() > 0.01 && theme::small_button(ui, "Reset", DIM).clicked() {
@@ -176,7 +196,7 @@ pub fn settings_ui(
             theme::hairline(ui);
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Changes apply at once and are saved.").small().color(DIM));
+                ui.label(theme::rich("Changes apply at once and are saved.").small().color(DIM));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if theme::button(ui, "Close", 110.0, 36.0).clicked() {
                         close = true;
@@ -186,9 +206,16 @@ pub fn settings_ui(
         });
     let graphics_changed = s.graphics != settings.graphics;
     let scale_changed = s.ui_scale != settings.ui_scale;
-    if graphics_changed || scale_changed || s.volume != settings.volume || s.camera_speed != settings.camera_speed {
+    let language_changed = s.language != settings.language;
+    if language_changed {
+        settings.language = s.language.clone();
+        settings.save();
+    }
+    if graphics_changed || scale_changed || s.volume != settings.volume || s.assistant != settings.assistant || s.assistant_voice != settings.assistant_voice || s.camera_speed != settings.camera_speed {
         settings.graphics = s.graphics;
         settings.volume = s.volume;
+        settings.assistant = s.assistant;
+        settings.assistant_voice = s.assistant_voice;
         settings.camera_speed = s.camera_speed;
         settings.ui_scale = s.ui_scale;
         if graphics_changed || scale_changed {

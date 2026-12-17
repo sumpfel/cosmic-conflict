@@ -9,6 +9,8 @@
 
 use std::sync::Arc;
 
+use crate::i18n::tr;
+
 use bevy_egui::egui;
 use egui::epaint::text::VariationCoords;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
@@ -49,6 +51,10 @@ pub const BAR_H: f32 = 56.0;
 
 const ARCHIVO: &[u8] = include_bytes!("../../assets/fonts/Archivo.ttf");
 const PLEX_MONO: &[u8] = include_bytes!("../../assets/fonts/IBMPlexMono-Medium.ttf");
+// Fallback for scripts the two fonts above lack (Japanese): a subset of Noto Sans CJK, see
+// `tools/make_lang_font.py`.
+const LANG_REGULAR: &[u8] = include_bytes!("../../assets/fonts/lang-regular.otf");
+const LANG_BOLD: &[u8] = include_bytes!("../../assets/fonts/lang-bold.otf");
 
 /// Archivo SemiBold (buttons).
 pub fn semibold() -> FontFamily {
@@ -76,12 +82,19 @@ pub fn fonts() -> egui::FontDefinitions {
     f.font_data.insert("archivo_bold".into(), archivo(720.0, 100.0));
     f.font_data.insert("archivo_display".into(), archivo(820.0, 125.0));
     f.font_data.insert("plex_mono".into(), Arc::new(egui::FontData::from_static(PLEX_MONO)));
-    // egui's own fonts stay behind ours for symbols and emoji.
+    f.font_data.insert("lang_regular".into(), Arc::new(egui::FontData::from_static(LANG_REGULAR)));
+    f.font_data.insert("lang_bold".into(), Arc::new(egui::FontData::from_static(LANG_BOLD)));
+    // egui's own fonts stay behind ours for symbols and emoji; the language font comes right
+    // after the Latin one, so only characters Archivo lacks (kana, kanji) are taken from it.
     let fallback = f.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    f.families.entry(FontFamily::Proportional).or_default().insert(0, "archivo".into());
-    f.families.entry(FontFamily::Monospace).or_default().insert(0, "plex_mono".into());
-    for (family, font) in [("semibold", "archivo_semibold"), ("bold", "archivo_bold"), ("display", "archivo_display")] {
-        let mut list = vec![font.to_string()];
+    let proportional = f.families.entry(FontFamily::Proportional).or_default();
+    proportional.insert(0, "archivo".into());
+    proportional.insert(1, "lang_regular".into());
+    let monospace = f.families.entry(FontFamily::Monospace).or_default();
+    monospace.insert(0, "plex_mono".into());
+    monospace.insert(1, "lang_regular".into());
+    for (family, font, lang) in [("semibold", "archivo_semibold", "lang_bold"), ("bold", "archivo_bold", "lang_bold"), ("display", "archivo_display", "lang_bold")] {
+        let mut list = vec![font.to_string(), lang.to_string()];
         list.extend(fallback.iter().cloned());
         f.families.insert(FontFamily::Name(family.into()), list);
     }
@@ -169,7 +182,34 @@ pub fn apply(ctx: &egui::Context) {
 
 /// Monospace capitals with a little letter spacing (website `.label`, `.mono`).
 pub fn caps(text: impl AsRef<str>, size: f32) -> RichText {
-    RichText::new(text.as_ref().to_uppercase()).family(FontFamily::Monospace).size(size).extra_letter_spacing(size * 0.07)
+    RichText::new(tr(text.as_ref()).to_uppercase()).family(FontFamily::Monospace).size(size).extra_letter_spacing(size * 0.07)
+}
+
+/// Plain text in the current language (what `RichText::new` is elsewhere).
+pub fn rich(text: impl Into<String>) -> RichText {
+    let text = text.into();
+    RichText::new(tr(&text).to_string())
+}
+
+/// A player's or a game's name in Archivo Bold: what they chose is never translated.
+pub fn name(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text).family(bold()).size(size).color(PAPER)
+}
+
+/// Tooltips in the current language.
+pub trait Tr {
+    fn tip(self, text: impl AsRef<str>) -> Response;
+    fn tip_disabled(self, text: impl AsRef<str>) -> Response;
+}
+
+impl Tr for Response {
+    fn tip(self, text: impl AsRef<str>) -> Response {
+        self.on_hover_text(tr(text.as_ref()))
+    }
+
+    fn tip_disabled(self, text: impl AsRef<str>) -> Response {
+        self.on_disabled_hover_text(tr(text.as_ref()))
+    }
 }
 
 /// A field label: small dim capitals.
@@ -184,16 +224,21 @@ pub fn mono(text: impl Into<String>, size: f32) -> RichText {
 
 /// A name or heading in Archivo Bold.
 pub fn strong(text: impl Into<String>, size: f32) -> RichText {
-    RichText::new(text).family(bold()).size(size).color(PAPER)
+    RichText::new(tr(&text.into()).to_string()).family(bold()).size(size).color(PAPER)
 }
 
 /// The wide display cut in capitals, for titles.
 pub fn title(text: impl AsRef<str>, size: f32) -> RichText {
-    RichText::new(text.as_ref().to_uppercase()).family(display()).size(size).line_height(Some(size * 0.92)).color(PAPER)
+    RichText::new(tr(text.as_ref()).to_uppercase()).family(display()).size(size).line_height(Some(size * 0.92)).color(PAPER)
 }
 
 /// One line of text laid out for painting (colour `PLACEHOLDER`: give it when painting).
 pub fn text_galley(p: &Painter, text: &str, font: FontId, spacing: f32) -> Arc<Galley> {
+    raw_galley(p, tr(text), font, spacing)
+}
+
+/// `text_galley` without translation (text that is translated already or is data).
+pub fn raw_galley(p: &Painter, text: &str, font: FontId, spacing: f32) -> Arc<Galley> {
     let mut job = LayoutJob::single_section(text.to_string(), TextFormat { font_id: font, color: Color32::PLACEHOLDER, extra_letter_spacing: spacing, ..Default::default() });
     job.wrap = TextWrapping::no_max_width();
     p.layout_job(job)
@@ -201,12 +246,12 @@ pub fn text_galley(p: &Painter, text: &str, font: FontId, spacing: f32) -> Arc<G
 
 /// Monospace capitals laid out for painting.
 pub fn caps_galley(p: &Painter, text: &str, size: f32) -> Arc<Galley> {
-    text_galley(p, &text.to_uppercase(), FontId::monospace(size), size * 0.07)
+    raw_galley(p, &tr(text).to_uppercase(), FontId::monospace(size), size * 0.07)
 }
 
 /// One line cut to `width` with an ellipsis.
 pub fn clipped_galley(p: &Painter, text: &str, font: FontId, width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::single_section(text.to_string(), TextFormat { font_id: font, color: Color32::PLACEHOLDER, ..Default::default() });
+    let mut job = LayoutJob::single_section(tr(text).to_string(), TextFormat { font_id: font, color: Color32::PLACEHOLDER, ..Default::default() });
     job.wrap = TextWrapping { max_width: width, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     p.layout_job(job)
 }
@@ -428,7 +473,7 @@ pub fn row_link_in(ui: &mut Ui, num: &str, name: &str, sub: &str, width: f32, co
 /// along the bottom edge under the active one, an optional key cap after the text.
 pub fn nav_item(ui: &mut Ui, text: &str, key_cap: Option<&str>, active: bool, h: f32) -> Response {
     let g = text_galley(ui.painter(), text, FontId::new(14.5, semibold()), 0.0);
-    let k = key_cap.map(|k| text_galley(ui.painter(), k, FontId::monospace(11.0), 0.3));
+    let k = key_cap.map(|k| raw_galley(ui.painter(), k, FontId::monospace(11.0), 0.3));
     let key_w = k.as_ref().map(|k| k.size().x + 10.0 + 8.0).unwrap_or(0.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + key_w + 26.0, h), Sense::click());
     let t = fade(ui, resp.id, resp.hovered() && !active);
@@ -461,7 +506,7 @@ pub fn mode_cells(ui: &mut Ui, items: &[(&str, &str, bool)]) -> Option<usize> {
         ui.spacing_mut().item_spacing.x = 0.0;
         for (i, (text, key_cap, on)) in items.iter().enumerate() {
             let g = caps_galley(ui.painter(), text, 11.5);
-            let k = text_galley(ui.painter(), key_cap, FontId::monospace(10.5), 0.2);
+            let k = raw_galley(ui.painter(), key_cap, FontId::monospace(10.5), 0.2);
             let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + k.size().x + 34.0, h), Sense::click());
             let h = fade(ui, resp.id, resp.hovered() && !*on);
             let s = chosen_fade(ui, resp.id, *on);
@@ -489,7 +534,7 @@ pub fn mode_cells(ui: &mut Ui, items: &[(&str, &str, bool)]) -> Option<usize> {
 
 /// A secondary button of a given size (website `.btn-line`).
 pub fn button(ui: &mut Ui, text: &str, min_width: f32, height: f32) -> Response {
-    super::smooth(ui, true, egui::Button::new(RichText::new(text)).min_size(vec2(min_width, height)))
+    super::smooth(ui, true, egui::Button::new(RichText::new(tr(text))).min_size(vec2(min_width, height)))
 }
 
 /// A small text button in monospace capitals; `color` for its text.
@@ -510,7 +555,7 @@ pub fn dice(ui: &mut Ui, tip: &str) -> bool {
             p.rect_filled(Rect::from_center_size(at, vec2(3.0, 3.0)), 0.0, pip);
         }
     }
-    resp.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand).clicked()
+    resp.on_hover_text(tr(tip)).on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// A square × button (remove, forget, close).
@@ -527,7 +572,7 @@ pub fn cross(ui: &mut Ui, tip: &str) -> bool {
         p.line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], s);
         p.line_segment([c + vec2(-5.0, 5.0), c + vec2(5.0, -5.0)], s);
     }
-    resp.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand).clicked()
+    resp.on_hover_text(tr(tip)).on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// One choice out of a few, as a row of joined cells (website `.modes`): the chosen one paper
@@ -613,9 +658,19 @@ pub fn tag(ui: &mut Ui, text: &str, color: Color32) -> Response {
     resp
 }
 
+/// A tag with text that is never translated (a player's name).
+pub fn tag_raw(ui: &mut Ui, text: &str, color: Color32) -> Response {
+    let g = raw_galley(ui.painter(), &text.to_uppercase(), FontId::monospace(11.0), 11.0 * 0.07);
+    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(12.0, 6.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_stroke(r, 0.0, Stroke::new(1.0, color.gamma_multiply(0.8)), StrokeKind::Inside);
+    p.galley(r.center() - g.size() / 2.0, g, color);
+    resp
+}
+
 /// A key cap (website `kbd`).
 pub fn key(ui: &mut Ui, k: &str) {
-    let g = text_galley(ui.painter(), k, FontId::monospace(11.5), 0.3);
+    let g = raw_galley(ui.painter(), k, FontId::monospace(11.5), 0.3);
     let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 10.0, 20.0), Sense::hover());
     let p = ui.painter();
     p.rect_filled(r, 0.0, INK_3);
@@ -632,7 +687,7 @@ pub fn keys(ui: &mut Ui, items: &[(&str, &str)]) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 key(ui, k);
-                ui.label(RichText::new(*what).size(13.5).color(DIM));
+                ui.label(RichText::new(tr(what)).size(13.5).color(DIM));
             });
             ui.add_space(9.0);
         }

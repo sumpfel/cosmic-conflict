@@ -1,6 +1,6 @@
 # Cosmic Conflict — Status & Roadmap
 
-_Last updated: 2026-12-17 (session 3f: minigames in the lobby)._
+_Last updated: 2026-12-17 (session 3h: translated names, new sounds, the assistant ARIA)._
 
 ## Session 1 (2026-11-09) — foundation modelled on MMM
 
@@ -396,6 +396,51 @@ Network sends are not timed. Client FPS with 8 players: not measured yet.
   collisions, breaker bounces / bricks / lives / next wave, brick layout).
 - Ideas: a shared high-score table for everyone in the lobby (needs a protocol message), the
   arcade on the loading screen, a two-player game between lobby members.
+
+### Session 3g (2026-12-17) — Japanese, easy to add languages, a vocabulary game
+
+- **`i18n`** (`crates/game/src/i18n.rs`, `docs/LANGUAGES.md`): the English text is the key, one RON file
+  per language (`assets/lang/ja.ron`, ~700 texts: menus, settings, HUD, tooltips, notices, lobby
+  messages, all unit / building / tech names and descriptions). The theme widgets translate what they
+  draw, so call sites barely changed; `trf!` for sentences with values; server messages match keys with
+  `{}`. A language = a file + one row in `LANGUAGES`. Picker in the settings and the main menu's bottom
+  bar, saved in `settings.ron`, system language on first start, `CC_LANG=ja`.
+- **Japanese font**: Noto Sans CJK JP cut to the used characters (`tools/make_lang_font.py`, 2 × 310 KiB,
+  OFL, credited), appended to every font family so Latin text keeps Archivo / Plex Mono.
+- **Vocabulary** in the lobby arcade (`ui/arcade/vocab.rs`): quiz of the game's own words with romaji
+  readings, both directions, lives, streak, a timer, missed words repeat and are listed at the end.
+- Tools: `tools/i18n_missing.py` (untranslated texts / stale keys), `CC_I18N_MISSING=1`.
+- Tests: 44 in the game crate (+ placeholders, patterns, translation file checks incl. typo detection,
+  quiz rules).
+- Not translated: planet names, player names, the title "COSMIC CONFLICT", key cap names, the
+  website (German only). Plural forms are one key each (`"{} human"`, `"{} humans"`). Ideas: German,
+  a shared high-score table, sentences / listening in the quiz, kana practice.
+
+### Session 3h (2026-12-17) — translated names, sounds, the assistant
+
+- **Names**: planet names (32) and bot names (16) are translated (`ja.ron`); player names are never
+  translated; the default name follows the language (`i18n::default_name`, a typed name stays).
+- **Sounds** (`tools/synth_sounds.py`, numpy + ffmpeg, nothing recorded): 21 effects (select, order,
+  place, error, building / unit / research done, alert, victory, defeat, comm open / close, five
+  weapon sounds by damage kind, small and large explosion). `audio.rs`: per-sound gain and pitch
+  spread, shots / explosions are positional (distance attenuation from the camera, loudest per kind per
+  frame), `Sound::voice` for clips. The old CC0 files were removed.
+- **ARIA** (`game/assistant.rs`): the client compares every snapshot with the world before it (no
+  protocol change) and says: building / unit / research complete, colony founded, base / forces / ships
+  under attack (planet named), building destroyed, population full, victory / defeat, welcome.
+  Priorities, per-call cooldowns (attack 25 s, one attack call at a time), stale low-priority calls are
+  dropped. Subtitle panel under the top bar (`hud::assistant_ui`); settings "Assistant: Subtitles /
+  Voice". The server's text notices stay (they are the log); their sounds are muted while ARIA is on.
+- **Voice**: 194 clips per language (`assets/audio/voice/<lang>/`, ~3.6 MB each) made by
+  `tools/make_voice.py` (`--voice-lines` → espeak-ng → ffmpeg radio filter → loudnorm). Japanese
+  names with kanji carry a kana `spoken` reading. See `docs/LANGUAGES.md`.
+- Tests: 51 in the game crate (+ calls: unique clip names, wording, throttling / ordering, every call in
+  every language is complete, kana-only speech, every clip exists).
+- **Not verified by ear**: nobody has listened to the new effects or the voices (espeak-ng is clearly
+  synthetic, Japanese especially; the radio filter and lead times before the voice are guesses).
+  Replace `speak()` in `make_voice.py` with a better TTS and re-run to improve the voice.
+- Ideas: UI to repeat / mute single call kinds, "we are winning/losing" calls, research suggestions,
+  chat bubbles for the assistant, voices for more languages.
 
 ## Roadmap
 

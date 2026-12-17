@@ -1,6 +1,7 @@
 //! Minigames for the lobby, to pass the time while the others get ready: **Snake** (collect ore,
 //! do not bite yourself), **Meteors** (steer a ship through falling rocks, catch crystals) and
-//! **Breaker** (bat and ball against a wall of blocks).
+//! **Breaker** (bat and ball against a wall of blocks), and **Vocabulary**, a quiz that teaches a
+//! language of the game with the game's own words (`vocab`).
 //!
 //! The games are plain state machines on a board of `W` × `H` units with their own small random
 //! generator, so the tests drive them frame by frame; `arcade_ui` draws the board, reads the
@@ -10,9 +11,14 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::f32::consts::TAU;
 
+mod vocab;
+
 use bevy_egui::egui;
 use egui::{Align, Color32, CursorIcon, EventFilter, FontId, Id, Key, Layout, Modifiers, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 
+use super::theme::Tr as _;
+use crate::i18n::tr;
+use crate::trf;
 use super::theme::{self, BAD, DIM, FAINT, GOOD, INK, INK_2, LINE, LINE_2, PAPER, SIGNAL, WARN, mono};
 use super::res_color;
 use crate::audio::{Sfx, Sound};
@@ -106,6 +112,12 @@ pub struct Controls {
     pub pointer_x: Option<f32>,
     /// Space or a click (Breaker: launch the ball).
     pub action: bool,
+    /// Where the board was clicked, in board units (Vocabulary; not the click that starts a run).
+    pub click: Option<Vec2>,
+    /// Where the pointer is over the board, in board units.
+    pub pointer: Option<Vec2>,
+    /// The answer key pressed, 0-based (Vocabulary: 1 – 4).
+    pub choice: Option<usize>,
 }
 
 /// What happened this frame (for sounds).
@@ -496,16 +508,18 @@ pub enum Game {
     Snake,
     Meteors,
     Breaker,
+    Vocab,
 }
 
 impl Game {
-    pub const ALL: [Game; 3] = [Game::Snake, Game::Meteors, Game::Breaker];
+    pub const ALL: [Game; 4] = [Game::Snake, Game::Meteors, Game::Breaker, Game::Vocab];
 
     pub fn label(self) -> &'static str {
         match self {
             Game::Snake => "Snake",
             Game::Meteors => "Meteors",
             Game::Breaker => "Breaker",
+            Game::Vocab => "Vocabulary",
         }
     }
 
@@ -515,6 +529,7 @@ impl Game {
             Game::Snake => "snake",
             Game::Meteors => "meteors",
             Game::Breaker => "breaker",
+            Game::Vocab => "vocab",
         }
     }
 
@@ -523,6 +538,7 @@ impl Game {
             Game::Snake => "Collect ore, do not bite yourself",
             Game::Meteors => "Dodge the rocks, catch the crystals",
             Game::Breaker => "Clear the wall, keep the ball up",
+            Game::Vocab => "Learn words with the game's own vocabulary",
         }
     }
 
@@ -531,6 +547,7 @@ impl Game {
             Game::Snake => &[("Arrows / WASD", "steer"), ("P / Esc", "pause")],
             Game::Meteors => &[("Arrows / A D", "steer"), ("Mouse", "steer"), ("P / Esc", "pause")],
             Game::Breaker => &[("Arrows / A D", "move"), ("Mouse", "move"), ("Space", "launch"), ("P / Esc", "pause")],
+            Game::Vocab => &[("1 – 4", "answer"), ("Click", "answer"), ("P / Esc", "pause")],
         }
     }
 }
@@ -539,11 +556,14 @@ enum Play {
     Snake(Snake),
     Meteors(Meteors),
     Breaker(Breaker),
+    Vocab(vocab::Quiz),
 }
 
 impl Play {
-    fn new(game: Game, seed: u64) -> Self {
+    /// `learn`: the language of the vocabulary game.
+    fn new(game: Game, seed: u64, learn: &str) -> Self {
         match game {
+            Game::Vocab => Play::Vocab(vocab::Quiz::new(seed, learn)),
             Game::Snake => Play::Snake(Snake::new(seed)),
             Game::Meteors => Play::Meteors(Meteors::new(seed)),
             Game::Breaker => Play::Breaker(Breaker::new(seed)),
@@ -555,6 +575,7 @@ impl Play {
             Play::Snake(g) => g.update(dt, c),
             Play::Meteors(g) => g.update(dt, c),
             Play::Breaker(g) => g.update(dt, c),
+            Play::Vocab(g) => g.update(dt, c),
         }
     }
 
@@ -563,6 +584,7 @@ impl Play {
             Play::Snake(g) => g.score,
             Play::Meteors(g) => g.score(),
             Play::Breaker(g) => g.score,
+            Play::Vocab(g) => g.score,
         }
     }
 
@@ -571,6 +593,7 @@ impl Play {
             Play::Snake(g) => g.over,
             Play::Meteors(g) => g.over,
             Play::Breaker(g) => g.over,
+            Play::Vocab(g) => g.over,
         }
     }
 }
@@ -587,6 +610,8 @@ enum Phase {
 /// The arcade's state (kept between lobby visits; a running game comes back paused).
 pub struct Arcade {
     game: Game,
+    /// The language the vocabulary game teaches (`i18n::LANGUAGES` code).
+    learn: String,
     play: Play,
     phase: Phase,
     new_best: bool,
@@ -604,7 +629,11 @@ impl Default for Arcade {
 
 impl Arcade {
     fn new(game: Game) -> Self {
-        Arcade { game, play: Play::new(game, rand::random()), phase: Phase::Ready, new_best: false, shared: false, dev_start: false }
+        Arcade::new_learning(game, default_learn())
+    }
+
+    fn new_learning(game: Game, learn: String) -> Self {
+        Arcade { game, play: Play::new(game, rand::random(), &learn), learn, phase: Phase::Ready, new_best: false, shared: false, dev_start: false }
     }
 
     /// Development helper: `CC_ARCADE=snake|meteors|breaker[:run]` (screenshots).
@@ -614,6 +643,13 @@ impl Arcade {
         let game = Game::ALL.into_iter().find(|g| g.key() == name).unwrap_or_default();
         Some(Arcade { dev_start: run, ..Arcade::new(game) })
     }
+}
+
+/// The language to teach first: the one the interface is in, else the first that has words.
+fn default_learn() -> String {
+    let learnable = crate::i18n::learnable();
+    let current = crate::i18n::current().code;
+    learnable.iter().find(|l| l.code == current).or(learnable.first()).map(|l| l.code.to_string()).unwrap_or_default()
 }
 
 /// What the lobby has to do after drawing the arcade.
@@ -633,20 +669,35 @@ pub fn arcade_ui(ui: &mut egui::Ui, a: &mut Arcade, best: &mut BTreeMap<String, 
     ui.horizontal(|ui| {
         let mut game = a.game;
         if theme::segments(ui, &mut game, &Game::ALL, Game::label, true) {
-            *a = Arcade::new(game);
+            *a = Arcade::new_learning(game, a.learn.clone());
+        }
+        // Which language the vocabulary game teaches, when there is a choice.
+        let learnable = crate::i18n::learnable();
+        if a.game == Game::Vocab && learnable.len() > 1 && a.phase != Phase::Running {
+            let next = learnable.iter().position(|l| l.code == a.learn).map_or(0, |i| (i + 1) % learnable.len());
+            if theme::small_button(ui, &format!("{} ▸", learnable[next].native), PAPER).tip("Learn another language").clicked() {
+                *a = Arcade::new_learning(Game::Vocab, learnable[next].code.to_string());
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             readout_right(ui, "Best", best_now, PAPER);
             theme::vrule(ui, 30.0);
             readout_right(ui, "Score", a.play.score(), SIGNAL);
-            if let Play::Breaker(b) = &a.play {
-                theme::vrule(ui, 30.0);
-                readout_right(ui, "Lives", b.lives, PAPER);
+            match &a.play {
+                Play::Breaker(b) => {
+                    theme::vrule(ui, 30.0);
+                    readout_right(ui, "Lives", b.lives, PAPER);
+                }
+                Play::Vocab(q) => {
+                    theme::vrule(ui, 30.0);
+                    readout_right(ui, "Lives", q.lives, PAPER);
+                }
+                _ => {}
             }
-            if a.phase == Phase::Over && a.play.score() > 0 && !a.shared && theme::small_button(ui, "Share", SIGNAL).on_hover_text("Post your score in the lobby chat").clicked() {
-                let best = if a.new_best { " (new best)" } else { "" };
-                out.chat = Some(format!("Arcade · {}: {} points{best}", a.game.label(), a.play.score()));
+            if a.phase == Phase::Over && a.play.score() > 0 && !a.shared && theme::small_button(ui, "Share", SIGNAL).tip("Post your score in the lobby chat").clicked() {
+                let best = if a.new_best { tr(" (new best)") } else { "" };
+                out.chat = Some(format!("{}{best}", trf!("Arcade · {}: {} points", tr(a.game.label()), a.play.score())));
                 a.shared = true;
             }
         });
@@ -678,10 +729,12 @@ pub fn arcade_ui(ui: &mut egui::Ui, a: &mut Arcade, best: &mut BTreeMap<String, 
     if focused {
         ui.memory_mut(|m| m.set_focus_lock_filter(id, EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape: false }));
     }
+    // The click that starts or resumes a run is not an answer.
+    let starting = a.phase != Phase::Running && clicked;
     match a.phase {
         Phase::Ready | Phase::Over if clicked => {
             if a.phase == Phase::Over {
-                a.play = Play::new(a.game, rand::random());
+                a.play = Play::new(a.game, rand::random(), &a.learn);
             }
             a.phase = Phase::Running;
             a.new_best = false;
@@ -724,7 +777,16 @@ pub fn arcade_ui(ui: &mut egui::Ui, a: &mut Arcade, best: &mut BTreeMap<String, 
             {
                 c.pointer_x = Some((p.x - rect.left()) / scale);
             }
+            for (n, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4].into_iter().enumerate() {
+                if i.key_pressed(key) {
+                    c.choice = Some(n);
+                }
+            }
         });
+        c.pointer = hover.map(|p| (p - rect.min) / scale);
+        if clicked && !starting {
+            c.click = c.pointer;
+        }
         let ev = a.play.update(dt.min(0.05), &c);
         if ev.scored {
             sound.ui(Sfx::Select);
@@ -758,12 +820,26 @@ pub fn arcade_ui(ui: &mut egui::Ui, a: &mut Arcade, best: &mut BTreeMap<String, 
         Play::Snake(g) => draw_snake(&board, g, color, t),
         Play::Meteors(g) => draw_meteors(&board, g, color, t),
         Play::Breaker(g) => draw_breaker(&board, g, color),
+        Play::Vocab(g) => vocab::draw(&board, g, color),
     }
     match a.phase {
-        Phase::Ready => banner(&p, rect, a.game.label(), &[(a.game.blurb().to_string(), PAPER), ("Click or press Space to start".into(), DIM)]),
+        Phase::Ready => {
+            let mut lines = vec![(tr(a.game.blurb()).to_string(), PAPER)];
+            if let Play::Vocab(q) = &a.play {
+                let name = crate::i18n::LANGUAGES.iter().find(|l| l.code == q.lang).map_or("", |l| l.english);
+                lines.push((if q.over { tr("This language has no words yet").to_string() } else { trf!("Learning: {}", tr(name)) }, SIGNAL));
+            }
+            lines.push((tr("Click or press Space to start").to_string(), DIM));
+            banner(&p, rect, a.game.label(), &lines)
+        }
         Phase::Paused => banner(&p, rect, "Paused", &[("Click or press Space to go on".into(), DIM)]),
+        Phase::Over if matches!(a.play, Play::Vocab(_)) => {
+            if let Play::Vocab(q) = &a.play {
+                vocab::over_banner(&p, rect, q, a.new_best);
+            }
+        }
         Phase::Over => {
-            let mut lines = vec![(format!("{} points", a.play.score()), PAPER)];
+            let mut lines = vec![(trf!("{} points", a.play.score()), PAPER)];
             if a.new_best {
                 lines.push(("New best".into(), SIGNAL));
             }

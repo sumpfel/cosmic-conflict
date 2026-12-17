@@ -8,6 +8,9 @@ use cc_core::system::{Biome, Planet, SUN_RADIUS, StarSystem, generate};
 use egui::{Align2, Color32, FontId, Stroke};
 
 use super::player_color32;
+use super::theme::Tr as _;
+use crate::i18n::tr;
+use crate::trf;
 use super::theme::{self, DIM, FAINT, INK, LINE, LINE_2, SIGNAL};
 
 /// The last generated system (generation takes a few milliseconds; settings rarely change).
@@ -45,8 +48,8 @@ pub fn biome_color(b: Biome) -> Color32 {
 /// Planet type, size and what it is good and bad for (tooltips).
 pub fn planet_info(p: &Planet) -> String {
     let t = p.biome.traits();
-    let rings = if p.rings { ", ringed" } else { "" };
-    format!("{} · radius {:.0} m{rings}\n+ {}\n− {}", p.biome.label(), p.radius, t.pros, t.cons)
+    let rings = if p.rings { tr(", ringed") } else { "" };
+    format!("{} · {}{rings}\n+ {}\n− {}", tr(p.biome.label()), trf!("radius {} m", format!("{:.0}", p.radius)), tr(t.pros), tr(t.cons))
 }
 
 /// Draws the system into a square of `size` points. `colors[i]` is the colour of the player on
@@ -111,19 +114,19 @@ pub fn system_preview(ui: &mut egui::Ui, cache: &mut PreviewCache, settings: &Ma
             && h.distance(at) <= r + 3.0
         {
             let deposits = sys.deposits.iter().filter(|d| d.planet == p.id).count();
-            let kind = if p.home.is_some() { "home world" } else { "neutral" };
-            tip = Some(format!("{} ({kind}, {deposits} deposits)\n{}", p.name, planet_info(p)));
+            let kind = tr(if p.home.is_some() { "home world" } else { "neutral" });
+            tip = Some(trf!("{} ({}, {} deposits)\n{}", p.name, kind, deposits, planet_info(p)));
         }
     }
     let neutrals = sys.planets.iter().filter(|p| p.home.is_none()).count();
     // Caption (website `figcaption`): a signal tag, then the facts.
     let tag = theme::caps_galley(&painter, "Map", 11.0);
-    let text = theme::caps_galley(&painter, &format!("{players} home · {neutrals} neutral"), 11.0);
+    let text = theme::caps_galley(&painter, &trf!("{} home · {} neutral", players, neutrals), 11.0);
     let y = full.bottom() - tag.size().y;
     let tag_w = tag.size().x;
     painter.galley(egui::pos2(rect.left(), y), tag, SIGNAL);
     painter.galley(egui::pos2(rect.left() + tag_w + 8.0, y), text, FAINT);
     if let Some(t) = tip {
-        resp.on_hover_text(t);
+        resp.tip(t);
     }
 }

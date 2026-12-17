@@ -5,6 +5,7 @@
 
 mod audio;
 mod game;
+mod i18n;
 mod net;
 mod settings;
 mod ui;
@@ -57,9 +58,26 @@ fn install_crash_log() {
     }));
 }
 
+/// `--voice-lines <language>`: every sentence of the assistant as `key<TAB>text<TAB>spoken`, for
+/// `tools/make_voice.py` (the voice clips are made from it).
+fn print_voice_lines(language: &str) {
+    i18n::set(language);
+    let content = ContentDb::embedded();
+    for call in game::assistant::all_calls(&content) {
+        println!("{}\t{}\t{}", call.key(), call.text(false), call.text(true));
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--voice-lines") {
+        print_voice_lines(args.get(i + 1).map(String::as_str).unwrap_or("en"));
+        return;
+    }
     install_crash_log();
-    let settings = settings::Settings::load();
+    let mut settings = settings::Settings::load();
+    i18n::set(&settings.language);
+    settings.follow_language();
     let content = Arc::new(ContentDb::embedded());
     // `CC_WINDOW_SCALE=1` renders 1600x900 physical pixels on HiDPI screens (cheap test runs).
     let resolution = match std::env::var("CC_WINDOW_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {

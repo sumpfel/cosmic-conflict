@@ -1,5 +1,6 @@
 //! The 3D world: space scene, planets, the client mirror of the match, camera and input.
 
+pub mod assistant;
 pub mod camera;
 pub mod effects;
 pub mod first_person;
@@ -29,6 +30,9 @@ impl Plugin for GamePlugin {
             .init_resource::<input::PlanetHover>()
             .init_resource::<effects::Effects>()
             .init_resource::<first_person::FirstPerson>()
+            .init_resource::<assistant::Assistant>()
+            .add_systems(Update, (assistant::assistant_welcome, assistant::assistant_tick).chain().run_if(in_state(AppState::InGame)))
+            .add_systems(OnExit(AppState::InGame), |mut a: ResMut<assistant::Assistant>| *a = assistant::Assistant::default())
             .add_systems(OnExit(AppState::InGame), first_person::reset)
             .add_systems(Update, first_person::spawn_landing_pads.run_if(in_state(AppState::InGame)))
             .add_systems(Startup, (scene::setup_scene, models::init_models, model_assets::start_model_load, effects::init_effects))

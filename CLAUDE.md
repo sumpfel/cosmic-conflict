@@ -15,6 +15,9 @@ Read `docs/GAME_DESIGN.md` (§0 is binding), `docs/STATUS.md` and `docs/ARCHITEC
   Material slots live in `cc_kit.MATERIALS` only. Assets must be free (CC0) and credited
   (`tools/fetch_textures.py` writes `assets/textures/CREDITS.md`).
 - Keep `cc_core::system` / `rng` deterministic (`libm` only, no `f32::sin` etc.).
+- UI texts are English in code and translated by `crates/game/src/i18n.rs` (`assets/lang/*.ron`, see `docs/LANGUAGES.md`):
+  use the `theme` widgets, `theme::rich` and `trf!` — no hard-coded text a translator cannot reach;
+  a new text needs a row in every language file, a new script `tools/make_lang_font.py`.
 - Bump `cc_protocol::PROTOCOL_VERSION` on incompatible message changes.
 - Verify visuals with the screenshot hook (`CC_AUTOSTART=1 CC_SCREENSHOT=… CC_WINDOW_SCALE=1
   CC_MUTE=1`, run through `cargo run`); check `nvidia-smi` first, the GPU (6 GB) is shared.

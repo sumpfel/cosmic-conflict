@@ -22,13 +22,13 @@ impl Plugin for UiPlugin {
             .init_resource::<settings_window::SettingsWindow>()
             .init_resource::<hud::HudState>()
             .init_resource::<StyleState>()
-            .add_systems(EguiPrimaryContextPass, (setup_style, apply_ui_scale).chain())
+            .add_systems(EguiPrimaryContextPass, (apply_language, setup_style, apply_ui_scale).chain())
             .add_systems(OnEnter(AppState::Menu), menu::reset_menu_intro)
             .add_systems(EguiPrimaryContextPass, menu::menu_ui.run_if(in_state(AppState::Menu)).run_if(style_ready).after(setup_style))
             .add_systems(EguiPrimaryContextPass, menu::loading_ui.run_if(in_state(AppState::Loading)).run_if(style_ready).after(setup_style))
             .add_systems(
                 EguiPrimaryContextPass,
-                (hud::planet_labels, hud::hud_ui)
+                (hud::planet_labels, hud::hud_ui, hud::assistant_ui)
                     .chain()
                     .run_if(in_state(AppState::InGame))
                     .run_if(style_ready)
@@ -57,6 +57,16 @@ pub fn res_color(r: cc_core::Res) -> Color32 {
 pub fn player_color32(i: u8) -> Color32 {
     let (r, g, b) = cc_core::PLAYER_COLORS[i as usize % cc_core::PLAYER_COLORS.len()];
     Color32::from_rgb(r, g, b)
+}
+
+/// Switches the interface language when the setting changed.
+fn apply_language(mut settings: ResMut<crate::settings::Settings>) {
+    if crate::i18n::current().code != settings.language && settings.is_changed() {
+        crate::i18n::set(&settings.language);
+        if settings.follow_language() {
+            settings.save();
+        }
+    }
 }
 
 /// Scales the whole interface with the window (and the player's "Interface size").
