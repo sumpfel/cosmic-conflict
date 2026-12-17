@@ -1,0 +1,3 @@
+# Leere Issues bleiben für das Team möglich; die Website verlinkt direkt auf die Vorlagen.
+# Auf false setzen, wenn auf GitHub nur noch die Vorlagen angeboten werden sollen.
+blank_issues_enabled: true

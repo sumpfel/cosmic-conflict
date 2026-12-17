@@ -1,0 +1,60 @@
+name: Idee oder Feedback
+description: Ein Vorschlag, Rückmeldung zur Balance oder etwas, das das Spiel besser machen würde.
+title: "[Idee] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für dein Feedback! Ideen sind willkommen – am besten mit dem Grund, warum sie das Spiel besser machen.
+
+  - type: dropdown
+    id: bereich
+    attributes:
+      label: Bereich
+      options:
+        - Balance (Einheiten, Kosten, Forschung)
+        - Neue Einheit / neues Gebäude
+        - Bedienung und Oberfläche
+        - Grafik und Sound
+        - Mehrspieler
+        - Bots
+        - Website
+        - Sonstiges
+    validations:
+      required: true
+
+  - type: textarea
+    id: idee
+    attributes:
+      label: Deine Idee
+      description: Was soll sich ändern oder neu dazukommen?
+      placeholder: z. B. Bomber sollten mehr Kristall kosten.
+    validations:
+      required: true
+
+  - type: textarea
+    id: warum
+    attributes:
+      label: Warum?
+      description: Welches Problem löst es, oder warum macht es das Spiel besser?
+      placeholder: z. B. In den letzten Partien gegen die Bots hat ein früher Bomber-Ansturm jedes Mal gewonnen.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Spielversion
+      description: Steht im Menü oben rechts. Wichtig vor allem bei Balance-Feedback.
+      placeholder: z. B. 0.3.1
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Sonst noch etwas?
+      description: Skizzen, Screenshots, Beispiele aus anderen Spielen …
+    validations:
+      required: false

@@ -1,0 +1,109 @@
+name: Fehler melden
+description: Etwas funktioniert nicht, stürzt ab oder sieht falsch aus.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke, dass du einen Fehler meldest! Je genauer die Angaben, desto schneller können wir ihn nachstellen und beheben.
+        Bitte schau vorher kurz in die [offenen Issues](https://github.com/sumpfel/cosmic-conflict/issues), ob er schon gemeldet wurde.
+
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Beschreibe den Fehler in ein paar Sätzen.
+      placeholder: z. B. Das Spiel stürzt ab, sobald ich ein Kolonieschiff zu einem neutralen Planeten schicke.
+    validations:
+      required: true
+
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      description: Was hast du getan, bevor der Fehler aufgetreten ist?
+      placeholder: |
+        1. Einzelspieler gegen 2 Bots starten
+        2. Kolonieschiff bauen
+        3. Rechtsklick auf einen neutralen Planeten
+        4. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Was hast du erwartet?
+      placeholder: z. B. Das Schiff fliegt zum Planeten und gründet einen Außenposten.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Spielversion
+      description: Steht im Menü oben rechts.
+      placeholder: z. B. 0.3.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Betriebssystem
+      options:
+        - Windows
+        - Linux
+        - anderes (bitte unten angeben)
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: Grafikkarte
+      placeholder: z. B. NVIDIA GeForce RTX 3060
+    validations:
+      required: false
+
+  - type: dropdown
+    id: modus
+    attributes:
+      label: Spielmodus
+      options:
+        - Einzelspieler gegen Bots
+        - Mehrspieler (selbst gehostet)
+        - Mehrspieler (beigetreten)
+        - Hauptmenü / außerhalb einer Partie
+        - weiß nicht
+    validations:
+      required: false
+
+  - type: dropdown
+    id: haeufigkeit
+    attributes:
+      label: Wie oft passiert es?
+      options:
+        - jedes Mal
+        - manchmal
+        - nur einmal
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Fehlermeldung / Log
+      description: Falls im Terminal eine Fehlermeldung steht, füge sie hier ein. Wird automatisch als Code formatiert.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: bilder
+    attributes:
+      label: Screenshots oder Video
+      description: Einfach per Drag & Drop hier hineinziehen.
+    validations:
+      required: false

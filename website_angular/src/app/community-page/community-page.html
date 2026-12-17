@@ -46,7 +46,7 @@
       <h2 class="sec-title mt-2 mb-3">Spiel mit, sag uns, was hakt.</h2>
       <p class="lead dim">Das Spiel ist in der Alpha – jede Partie hilft. Am meisten bringt:</p>
       <ul class="ticks"><li>Fehler mit Schritten zum Nachstellen</li><li>Rückmeldungen zur Balance, etwa nach Partien gegen die Bots</li><li>Pull Requests für kleine Verbesserungen</li></ul>
-      <a class="btn btn-signal arrow" href="https://github.com/sumpfel/cosmic-conflict/issues"><i class="bi bi-github"></i>Issue öffnen</a>
+      <a class="btn btn-signal arrow" href="https://github.com/sumpfel/cosmic-conflict/issues/new/choose"><i class="bi bi-github"></i>Issue öffnen</a>
     </div>
   </div>
 </section>
@@ -70,10 +70,17 @@
       </ol>
       <div>
         <h3>Fehler gefunden?</h3>
-        <p class="dim">Öffne ein Issue auf GitHub mit Betriebssystem, Grafikkarte, der Spielversion (steht im Menü oben rechts) und wenn möglich einem Screenshot.</p>
+        <!-- Vorlagen: .github/ISSUE_TEMPLATE/ (bug_report.yml, feature_request.yml) -->
+        <p class="dim">Melde ihn bitte über unsere Vorlage auf GitHub. Sie fragt der Reihe nach alles ab, was wir zum Nachstellen brauchen:</p>
+        <ul class="ticks">
+          <li>Was passiert ist und was du erwartet hast</li>
+          <li>Schritte zum Nachstellen</li>
+          <li>Spielversion (steht im Menü oben rechts), Betriebssystem, Grafikkarte</li>
+          <li>Wenn möglich Fehlermeldung und Screenshot</li>
+        </ul>
         <div class="d-flex flex-wrap gap-2">
-          <a class="btn btn-signal btn-sm arrow" href="https://github.com/sumpfel/cosmic-conflict/issues/new">Bug melden</a>
-          <a class="btn btn-line btn-sm" href="https://github.com/sumpfel/cosmic-conflict/issues">Feedback geben</a>
+          <a class="btn btn-signal btn-sm arrow" href="https://github.com/sumpfel/cosmic-conflict/issues/new?template=bug_report.yml">Bug melden</a>
+          <a class="btn btn-line btn-sm" href="https://github.com/sumpfel/cosmic-conflict/issues/new?template=feature_request.yml">Idee oder Feedback</a>
         </div>
       </div>
     </div>
